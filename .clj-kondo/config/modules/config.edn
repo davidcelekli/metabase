@@ -4699,7 +4699,9 @@
            driver
            logger
            metabot
+           notification
            premium-features
+           pulse
            queries
            task.history
            util
