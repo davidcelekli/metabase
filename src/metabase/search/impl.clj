@@ -657,4 +657,13 @@
   (tracing/with-span :search "search.execute" {:search/engine       (name (:search-engine search-ctx))
                                                :search/query-length (count (:search-string search-ctx))
                                                :search/model-count  (count (:models search-ctx))}
-    (search-results search-ctx search.engine/model-set (ranked-results search-ctx))))
+    (try
+      (search-results search-ctx search.engine/model-set (ranked-results search-ctx))
+      (catch Exception e
+        (let [{:search/keys [index-not-found?], :keys [search-engine]} (u/all-ex-data e)]
+          (if (and index-not-found? (= :search.engine/appdb search-engine))
+            (let [fallback (assoc search-ctx
+                                  :search-engine :search.engine/in-place
+                                  :models (search.in-place.filter/search-context->applicable-models search-ctx))]
+              (search-results fallback search.engine/model-set (ranked-results fallback)))
+            (throw e)))))))
