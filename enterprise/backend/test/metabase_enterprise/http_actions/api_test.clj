@@ -164,16 +164,35 @@
   (actions-rest.tu/do-with-http-action!
    (actions-rest.tu/request-discount) actions-rest.tu/approved
    (fn [action requests]
-     (testing "either a saved action or a draft"
-       (test-run :crowberto 400 {:parameters params})
-       (test-run :crowberto 400 {:action_id (:id action) :action (draft) :parameters params}))
-     (testing "an action that isn't an HTTP action"
+     (testing "a saved action, a draft, or both"
+       (test-run :crowberto 400 {:parameters params}))
+     (testing "an action that isn't an HTTP action, alone or with a draft"
        (mt/with-temp [:model/Action {other-id :id} {:type :implicit :name "Create venue"}
                       :model/ImplicitAction _ {:action_id other-id :kind "row/create" :table_id (mt/id :venues)}]
-         (test-run :crowberto 400 {:action_id other-id})))
+         (test-run :crowberto 400 {:action_id other-id})
+         (test-run :crowberto 400 {:action_id other-id :action (draft) :parameters params})))
+     (testing "an invalid draft of a saved action, which is checked as a draft alone is"
+       (is (=? {:errors {:http_action.parameters string?}}
+               (test-run :crowberto 400 {:action_id  (:id action)
+                                         :action     (assoc-in (draft) [:http_action :request :path] "/{{params.nope}}")
+                                         :parameters params}))))
      (testing "an action that doesn't exist"
        (test-run :crowberto 404 {:action_id Integer/MAX_VALUE}))
      (is (empty? @requests)))))
+
+(deftest test-draft-of-saved-action-test
+  (testing "a draft sent with a saved action's id runs as that action, with the draft's definition"
+    (actions-rest.tu/do-with-http-action!
+     (assoc-in (actions-rest.tu/request-discount) [:http_action :request :headers :X-Action] "{{action.entity_id}}")
+     actions-rest.tu/approved
+     (fn [action requests]
+       (let [edited (assoc-in (select-keys action [:type :http_action]) [:http_action :request :headers :X-Draft] "yes")]
+         (test-run :crowberto 200 {:action_id (:id action) :action edited :parameters params})
+         (testing "the request is the draft's, with the action's entity id"
+           (is (=? {"x-draft" "yes" "x-action" (:entity_id action)} (:headers (last @requests)))))
+         (testing "the audit row names the action"
+           (is (= (:id action)
+                  (t2/select-one-fn :action_id :model/QueryExecution {:order-by [[:id :desc]]})))))))))
 
 (defn- generate [status definition]
   (mt/user-http-request :crowberto :post status "ee/http-action/generate" {:definition definition}))
@@ -186,18 +205,32 @@
    (first (serialization/export-batch :model/Action (t2/select (into [:model/Action] (serialization/columns :model/Action))
                                                                :id id)))))
 
+(defmacro ^:private with-crm-values
+  "Run `body` with the CRM service's secret and env value set."
+  [& body]
+  `(mt/with-temp [:model/HttpRequestSecret _# {:service_entity_id actions-rest.tu/crm-service-eid
+                                               :name              "crm_api_token"
+                                               :value             "t"
+                                               :allowed_hosts     ["https://crm.example"]}
+                  :model/HttpRequestEnv    _# {:service_entity_id actions-rest.tu/crm-service-eid
+                                               :name              "crm_base_url"
+                                               :value             "https://crm.example"}]
+     ~@body))
+
 (deftest generate-test
   (mt/with-premium-features #{:data-apps}
     (mt/with-model-cleanup [:model/Action]
-      (let [definition (actions-rest.tu/request-discount-definition)
-            generated  (generate 200 definition)]
-        (testing "nothing is saved"
-          (is (not (t2/exists? :model/Action :entity_id (:entity_id definition)))))
-        (testing "the file remote sync writes once a pull reads the hand-written file of the definition, under the
-                  name an export gives it"
-          (is (= {:file_name "requestdiscount.yaml"
-                  :contents  (synced-file (:id (actions-rest.tu/load-request-discount!)))}
-                 generated)))))))
+      (with-crm-values
+        (let [definition (actions-rest.tu/request-discount-definition)
+              generated  (generate 200 definition)]
+          (testing "nothing is saved"
+            (is (not (t2/exists? :model/Action :entity_id (:entity_id definition)))))
+          (testing "the file remote sync writes once a pull reads the hand-written file of the definition, under the
+                    name an export gives it, and whether it can run here"
+            (is (= {:file_name "requestdiscount.yaml"
+                    :contents  (synced-file (:id (actions-rest.tu/load-request-discount!)))
+                    :status    {:status "ok" :reasons []}}
+                   generated))))))))
 
 (deftest generate-keeps-templates-test
   (mt/with-premium-features #{:data-apps}
@@ -206,6 +239,16 @@
              (get-in (serialization/parse-entity-yaml
                       (:contents (generate 200 (actions-rest.tu/request-discount-definition))))
                      [:http_action :request :path]))))))
+
+(deftest generate-status-test
+  (mt/with-premium-features #{:data-apps}
+    (let [definition (actions-rest.tu/request-discount-definition)]
+      (testing "a definition whose service's secret and env value have no value on the instance needs setup, each named"
+        (is (=? {:status {:status "needs-setup" :reasons [#".*crm_api_token.*" #".*crm_base_url.*"]}}
+                (generate 200 definition))))
+      (with-crm-values
+        (testing "with both set it can run"
+          (is (= {:status "ok" :reasons []} (:status (generate 200 definition)))))))))
 
 (deftest generate-unknown-key-refused-test
   (mt/with-premium-features #{:data-apps}
@@ -233,7 +276,7 @@
                                                          :model/Action
                                                          [(assoc (actions-rest.tu/request-discount-entity)
                                                                  :collection_id folder-eid)]))))}
-                   generated))))))))
+                   (dissoc generated :status)))))))))
 
 (deftest generate-new-folder-test
   (mt/with-premium-features #{:data-apps}
@@ -343,11 +386,13 @@
              (is (= [{"event" "action_executed" "source" "data_app" "type" "http_action" "action_id" (:id action)}]
                     events))
              (is (nil? (snowplow-test/schema-violation :snowplow/action data)))))
-         (testing "from the test of a saved action, and of a draft, which has no id"
+         (testing "from the test of a saved action, of a draft of it, and of a draft, which has no id"
            (test-run :crowberto 200 {:action_id (:id action) :parameters params})
+           (test-run :crowberto 200 {:action_id (:id action) :action (draft) :parameters params})
            (test-run :crowberto 200 {:action (draft) :parameters params})
-           (let [[saved drafted :as events] (action-events!)]
+           (let [[saved _ drafted :as events] (action-events!)]
              (is (= [{"event" "action_executed" "source" "admin_test" "type" "http_action" "action_id" (:id action)}
+                     {"event" "action_executed" "source" "admin_test" "type" "http_action" "action_id" (:id action)}
                      {"event" "action_executed" "source" "admin_test" "type" "http_action"}]
                     events))
              (is (nil? (snowplow-test/schema-violation :snowplow/action saved)))

@@ -173,6 +173,13 @@
         (is (=? {:errors {:http_action.request.timeout_ms some?}}
                 (thrown #(import-update! id {:name (str "a" (mt/random-name))}))))))))
 
+(deftest read-archived-http-action-test
+  (testing "an admin reads an archived HTTP action, whose page shows it as archived"
+    (let [{:keys [id]} (saved! (request-discount))]
+      (import-update! id {:archived true})
+      (is (=? {:id id :archived true :status {:status some?}}
+              (mt/user-http-request :crowberto :get 200 (str "action/" id)))))))
+
 (deftest dashcard-hides-http-action-test
   (testing "a dashcard that points at an HTTP action shows no action, so no reader of the dashboard sees its definition"
     (let [{action-id :id} (saved! (request-discount))]
@@ -549,6 +556,8 @@
                              (:nodes (mt/user-http-request :crowberto :get 200 "ee/dependencies/graph"
                                                            :id action-id :type "action")))]
             (is (=? {:data {:name "crm_api_token"}} node))
+            (testing "with the id of its service, whose page it opens on"
+              (is (= (crm-service-id) (get-in node [:data :service_id]))))
             (is (not (contains? (:data node) :value))))
           (testing "a secret of no service is unreferenced, one no request uses is not"
             (is (contains? (unreferenced :crowberto) ["http-action-secret" orphan-id]))

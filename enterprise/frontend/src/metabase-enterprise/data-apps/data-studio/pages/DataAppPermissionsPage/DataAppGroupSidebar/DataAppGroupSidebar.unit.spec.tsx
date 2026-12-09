@@ -1,6 +1,9 @@
 import userEvent from "@testing-library/user-event";
 
-import { setupDataAppGroupPermissionWarningsEndpoint } from "__support__/server-mocks";
+import {
+  setupDataAppGroupPermissionWarningsEndpoint,
+  setupHttpServicesEndpoints,
+} from "__support__/server-mocks";
 import { renderWithProviders, screen, within } from "__support__/ui";
 import type {
   DataAppGroup,
@@ -10,6 +13,7 @@ import {
   createMockDataApp,
   createMockDataAppGroup,
   createMockDataAppGroupPermissionWarning,
+  createMockDataAppMissingAction,
   createMockDataAppMissingTable,
 } from "metabase-types/api/mocks";
 
@@ -23,6 +27,7 @@ type SetupOpts = {
 function setup({ group, warnings = [] }: SetupOpts) {
   const app = createMockDataApp({ slug: "sales" });
   setupDataAppGroupPermissionWarningsEndpoint(app.slug, warnings);
+  setupHttpServicesEndpoints([]);
   const onClose = jest.fn<void, []>();
   renderWithProviders(
     <DataAppGroupSidebar
@@ -111,6 +116,27 @@ describe("DataAppGroupSidebar", () => {
       "href",
       "/admin/permissions/data/database/1/schema/public/table/10",
     );
+  });
+
+  it("lists the actions the group can't run, with no tables section when it misses no table", async () => {
+    setup({
+      group: createMockDataAppGroup({ id: 4, name: "Finance" }),
+      warnings: [
+        createMockDataAppGroupPermissionWarning({
+          group_id: 4,
+          missing_tables: [],
+          missing_actions: [createMockDataAppMissingAction()],
+        }),
+      ],
+    });
+
+    const section = await screen.findByRole("region", {
+      name: "Missing actions",
+    });
+    expect(within(section).getByText("requestDiscount")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Missing tables" }),
+    ).not.toBeInTheDocument();
   });
 
   it("closes", async () => {

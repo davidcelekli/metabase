@@ -20,6 +20,7 @@ import { useGetDataAppGroupPermissionWarningsQuery } from "metabase-enterprise/a
 import type { DataApp, DataAppGroup } from "metabase-types/api";
 
 import S from "./DataAppGroupSidebar.module.css";
+import { MissingActionsSection } from "./MissingActionsSection";
 import { MissingTablesSection } from "./MissingTablesSection";
 
 type DataAppGroupSidebarProps = {
@@ -109,6 +110,13 @@ export function DataAppGroupSidebar({
         </Stack>
         {warning != null && warning.missing_tables.length > 0 && (
           <MissingTablesSection tables={warning.missing_tables} />
+        )}
+        {warning != null && warning.missing_actions.length > 0 && (
+          <MissingActionsSection
+            app={app}
+            group={group}
+            actions={warning.missing_actions}
+          />
         )}
       </Stack>
     </SidebarResizableBox>

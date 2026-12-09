@@ -5,17 +5,27 @@ import {
   buildCollectionTreeNode,
   createEmptyStateItem,
 } from "metabase/data-studio/common/utils";
+import type { HttpActionRowDecoration } from "metabase/plugins";
 import type {
   Collection,
   CollectionId,
-  WritebackAction,
+  DataActionListItem,
+  HttpActionListItem,
 } from "metabase-types/api";
+import { isHttpAction } from "metabase-types/guards";
 
-function createActionNode(action: WritebackAction): TreeItem {
+export type HttpActionRowDecorator = (
+  action: HttpActionListItem,
+) => HttpActionRowDecoration;
+
+function createActionNode(
+  action: DataActionListItem,
+  decorate: HttpActionRowDecorator,
+): TreeItem {
   return {
     id: `action:${action.id}`,
     name: action.name,
-    icon: "bolt",
+    ...(isHttpAction(action) ? decorate(action) : { icon: "bolt" }),
     model: "action",
     data: {
       id: action.id,
@@ -31,11 +41,11 @@ function createActionNode(action: WritebackAction): TreeItem {
 }
 
 function isDataAction(
-  action: WritebackAction,
+  action: DataActionListItem,
   collectionIds: Set<CollectionId>,
 ) {
   return (
-    action.model_id == null &&
+    (isHttpAction(action) || action.model_id == null) &&
     (action.collection_id == null || collectionIds.has(action.collection_id))
   );
 }
@@ -46,8 +56,9 @@ function isDataAction(
  */
 export function buildActiveActionTree(
   actionCollections: Collection[],
-  actions: WritebackAction[],
+  actions: DataActionListItem[],
   canCreateActions: boolean,
+  decorate: HttpActionRowDecorator,
 ): TreeItem[] {
   if (!actionCollections.some(isRootCollection)) {
     return [];
@@ -64,7 +75,7 @@ export function buildActiveActionTree(
     null,
     collections,
     dataActions,
-    createActionNode,
+    (action) => createActionNode(action, decorate),
   );
 
   return items.length > 0
@@ -77,9 +88,12 @@ export function buildActiveActionTree(
  */
 export function buildArchivedActionTree(
   archivedCollections: Collection[],
-  archivedActions: WritebackAction[],
+  archivedActions: DataActionListItem[],
   activeCollections: Collection[],
+  decorate: HttpActionRowDecorator,
 ): TreeItem[] {
+  const createNode = (action: DataActionListItem) =>
+    createActionNode(action, decorate);
   const collectionIds = new Set(
     archivedCollections.map((collection) => collection.id),
   );
@@ -101,7 +115,7 @@ export function buildArchivedActionTree(
         collection,
         archivedCollections,
         dataActions,
-        createActionNode,
+        createNode,
       ),
     ),
     ...dataActions
@@ -110,6 +124,6 @@ export function buildArchivedActionTree(
           action.collection_id == null ||
           !collectionIds.has(action.collection_id),
       )
-      .map(createActionNode),
+      .map(createNode),
   ];
 }

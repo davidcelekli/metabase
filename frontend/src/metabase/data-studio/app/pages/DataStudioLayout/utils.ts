@@ -31,7 +31,9 @@ export const getCurrentTab = (pathname: string): TabName => {
       return "schema-viewer";
     case pathname.startsWith(Urls.dataStudioSnippets()):
       return "snippets";
+    // the services of HTTP actions are a tab of Data actions
     case pathname.startsWith(Urls.dataStudioActions()):
+    case pathname.startsWith(Urls.dataStudioServices()):
       return "actions";
     case pathname.startsWith(Urls.dataStudioDataApps()):
       return "data-apps";

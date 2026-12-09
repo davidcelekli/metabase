@@ -22,12 +22,13 @@ export function DataAppGroupDataAccess({
     return EMPTY_CELL_PLACEHOLDER;
   }
 
-  const warning = warnings.find(({ group_id }) => group_id === group.id);
-  if (warning == null) {
+  const tableCount =
+    warnings.find(({ group_id }) => group_id === group.id)?.missing_tables
+      .length ?? 0;
+  if (tableCount === 0) {
     return t`All tables`;
   }
 
-  const tableCount = warning.missing_tables.length;
   return (
     <Box c="feedback-negative">
       {ngettext(

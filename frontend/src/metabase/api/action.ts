@@ -3,6 +3,8 @@ import _ from "underscore";
 import type {
   ActionExecutionResult,
   CreateActionRequest,
+  DataActionListItem,
+  DataStudioAction,
   ExecuteActionRequest,
   ExecuteDashcardActionRequest,
   ExecuteUnsavedActionRequest,
@@ -40,6 +42,18 @@ export const actionApi = Api.injectEndpoints({
       }),
       providesTags: (collections = []) => provideActionListTags(collections),
     }),
+    // the HTTP actions come too, for a superuser
+    listDataActions: builder.query<
+      DataActionListItem[],
+      { archived?: boolean }
+    >({
+      query: (params) => ({
+        method: "GET",
+        url: "/api/action",
+        params: { ...params, "include-http": true },
+      }),
+      providesTags: (actions = []) => provideActionListTags(actions),
+    }),
     getAction: builder.query<WritebackAction, GetActionRequest>({
       query: ({ id }) => ({
         method: "GET",
@@ -58,6 +72,15 @@ export const actionApi = Api.injectEndpoints({
             ]),
           ),
         ),
+    }),
+    // the same endpoint as getAction, typed for an HTTP action too, which a superuser reads there
+    getDataStudioAction: builder.query<DataStudioAction, GetActionRequest>({
+      query: ({ id }) => ({
+        method: "GET",
+        url: `/api/action/${id}`,
+      }),
+      providesTags: (action) =>
+        action === undefined ? [] : provideActionTags(action),
     }),
     createAction: builder.mutation<WritebackAction, CreateActionRequest>({
       query: (body) => ({
@@ -98,15 +121,26 @@ export const actionApi = Api.injectEndpoints({
         { id, ...patch },
         { dispatch, queryFulfilled },
       ) => {
-        const patchResult = dispatch(
-          actionApi.util.updateQueryData("getAction", { id }, (draft) => {
-            Object.assign(draft, patch);
-          }),
-        );
+        const patchResults = [
+          dispatch(
+            actionApi.util.updateQueryData("getAction", { id }, (draft) => {
+              Object.assign(draft, patch);
+            }),
+          ),
+          dispatch(
+            actionApi.util.updateQueryData(
+              "getDataStudioAction",
+              { id },
+              (draft) => {
+                Object.assign(draft, patch);
+              },
+            ),
+          ),
+        ];
         try {
           await queryFulfilled;
         } catch {
-          patchResult.undo();
+          patchResults.forEach((patchResult) => patchResult.undo());
         }
       },
     }),
@@ -233,7 +267,9 @@ export const actionApi = Api.injectEndpoints({
 export const {
   useGetActionQuery,
   useLazyGetActionQuery,
+  useGetDataStudioActionQuery,
   useListActionsQuery,
+  useListDataActionsQuery,
   useListPublicActionsQuery,
   useCreateActionMutation,
   useUpdateActionMutation,

@@ -7,10 +7,12 @@ import {
   setupGroupsEndpoint,
 } from "__support__/server-mocks";
 import { renderWithProviders, screen, waitFor, within } from "__support__/ui";
+import { PLUGIN_TENANTS, reinitialize } from "metabase/plugins";
 import type {
   Collection,
   CollectionNamespace,
   CollectionPermissionsGraph,
+  Group,
 } from "metabase-types/api";
 import {
   createMockCollection,
@@ -31,12 +33,25 @@ const ADMIN_GROUP = createMockGroup({
   magic_group_type: "admin",
 });
 
+const ALL_TENANT_USERS_GROUP = createMockGroup({
+  id: 3,
+  name: "All tenant users",
+  magic_group_type: "all-external-users",
+});
+
+const TENANT_GROUP = createMockGroup({
+  id: 4,
+  name: "Acme buyers",
+  is_tenant_group: true,
+});
+
 const ROOT_COLLECTION_NAME = "Root";
 
 interface SetupOpts {
   namespace: CollectionNamespace;
   collections?: Collection[];
   groups?: CollectionPermissionsGraph["groups"];
+  extraGroups?: Omit<Group, "members">[];
   slug?: string;
 }
 
@@ -47,9 +62,10 @@ function setup({
     [ALL_USERS_GROUP.id]: { root: "read" },
     [ADMIN_GROUP.id]: { root: "write" },
   },
+  extraGroups = [],
   slug = "root",
 }: SetupOpts) {
-  setupGroupsEndpoint([ALL_USERS_GROUP, ADMIN_GROUP]);
+  setupGroupsEndpoint([ALL_USERS_GROUP, ADMIN_GROUP, ...extraGroups]);
   setupCollectionsEndpoints({
     collections: [
       createMockCollection({
@@ -80,7 +96,60 @@ async function getPermissionSelects(collectionName = ROOT_COLLECTION_NAME) {
   return { dialog, allUsersSelect, adminSelect };
 }
 
+function enableTenants() {
+  PLUGIN_TENANTS.isTenantGroup = (group) => group.is_tenant_group === true;
+  PLUGIN_TENANTS.isExternalUsersGroup = (group) =>
+    group.magic_group_type === "all-external-users";
+}
+
 describe("CollectionPermissionsModal", () => {
+  afterEach(() => {
+    reinitialize();
+  });
+
+  it("lists tenant groups for a data actions folder, which they may only view", async () => {
+    enableTenants();
+    setup({
+      namespace: "data-actions",
+      groups: {
+        [ALL_USERS_GROUP.id]: { root: "read" },
+        [ADMIN_GROUP.id]: { root: "write" },
+        [ALL_TENANT_USERS_GROUP.id]: { root: "none" },
+        [TENANT_GROUP.id]: { root: "none" },
+      },
+      extraGroups: [ALL_TENANT_USERS_GROUP, TENANT_GROUP],
+    });
+
+    const dialog = await screen.findByRole("dialog");
+    for (const name of ["All tenant users", "Acme buyers"]) {
+      const row = await within(dialog).findByRole("row", {
+        name: new RegExp(name),
+      });
+      const select = within(row).getByTestId("permissions-select");
+      expect(select).not.toHaveAttribute("aria-disabled", "true");
+
+      await userEvent.click(select);
+      expect(
+        within(screen.getByRole("listbox"))
+          .getAllByRole("option")
+          .map((option) => option.textContent),
+      ).toEqual(["View"]);
+      await userEvent.keyboard("{Escape}");
+    }
+  });
+
+  it("doesn't list tenant groups for a default collection", async () => {
+    enableTenants();
+    setup({
+      namespace: null,
+      extraGroups: [TENANT_GROUP],
+    });
+
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("All Users")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Acme buyers")).not.toBeInTheDocument();
+  });
+
   it("should keep curate to admins in the data actions namespace and say why", async () => {
     setup({ namespace: "data-actions" });
 

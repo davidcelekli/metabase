@@ -15,6 +15,7 @@ import {
   within,
 } from "__support__/ui";
 import type {
+  BaseEntityId,
   DataAppGroup,
   DataAppGroupPermissionWarning,
   GroupId,
@@ -25,20 +26,30 @@ import {
   createMockDataAppGroupPermissionWarning,
   createMockSettings,
 } from "metabase-types/api/mocks";
+import { createMockEntityId } from "metabase-types/api/mocks/entity-id";
 
 import { DataAppGroupList } from "./DataAppGroupList";
+
+const ACTION_ENTITY_ID = createMockEntityId("rEqUeStDiScOuNtAcTiOn");
 
 type SetupOpts = {
   groups: DataAppGroup[];
   warnings?: DataAppGroupPermissionWarning[];
   useTenants?: boolean;
+  allowedHttpActions?: BaseEntityId[];
 };
 
-function setup({ groups, warnings = [], useTenants = false }: SetupOpts) {
+function setup({
+  groups,
+  warnings = [],
+  useTenants = false,
+  allowedHttpActions = [],
+}: SetupOpts) {
   const onSelectGroup = jest.fn<void, [GroupId]>();
   const app = createMockDataApp({
     slug: "sales",
     name: "Sales",
+    allowed_http_actions: allowedHttpActions,
   });
   setupDataAppGroupsEndpoint(app.slug, groups);
   setupDataAppGroupPermissionWarningsEndpoint(app.slug, warnings);
@@ -47,7 +58,7 @@ function setup({ groups, warnings = [], useTenants = false }: SetupOpts) {
   );
   renderWithProviders(
     <DataAppGroupList
-      app={createMockDataApp({ slug: "sales", name: "Sales" })}
+      app={app}
       selectedGroupId={undefined}
       onSelectGroup={onSelectGroup}
     />,
@@ -99,6 +110,23 @@ describe("DataAppGroupList", () => {
     expect(await screen.findByText("Missing 1 table")).toBeInTheDocument();
     expect(screen.getByText("All tables")).toBeInTheDocument();
   });
+
+  it.each([
+    { allowedHttpActions: [], hasColumn: false },
+    { allowedHttpActions: [ACTION_ENTITY_ID], hasColumn: true },
+  ])(
+    "shows the HTTP actions column only when the app lists HTTP actions: $hasColumn",
+    async ({ allowedHttpActions, hasColumn }) => {
+      setup({ groups: [createMockDataAppGroup()], allowedHttpActions });
+
+      expect(
+        await screen.findByRole("columnheader", { name: "Data access" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("columnheader", { name: "HTTP actions" }) !== null,
+      ).toBe(hasColumn);
+    },
+  );
 
   it.each([
     { label: "Internal group", isTenantGroup: false, icon: "group" },

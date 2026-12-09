@@ -18,7 +18,7 @@ import {
 } from "metabase/ui";
 import type { DataAppMissingTable } from "metabase-types/api";
 
-import S from "./MissingTablesSection.module.css";
+import S from "../MissingItem.module.css";
 
 type MissingTablesSectionProps = {
   tables: DataAppMissingTable[];

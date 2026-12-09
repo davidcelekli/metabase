@@ -78,23 +78,29 @@
                                                 :openapi/response-schema ::http-actions.schema/http-action.test-run}
                                           [:status [:= 200]]
                                           [:body   ::http-actions.schema/http-action.test-run]]
-  "Run an HTTP action, the saved one with `action_id` or the draft `action`, with `parameters`, and return the request
-  as sent, the raw response and the result, or the error when the request failed once rendered, with secrets masked.
-  Superusers only. A data app never calls it: its code would see raw responses."
+  "Run an HTTP action, the saved one with `action_id`, the draft `action`, or both, a draft of the saved action, with
+  `parameters`, and return the request as sent, the raw response and the result, or the error when the request failed
+  once rendered, with secrets masked. A draft is checked as a save would check it, but for its name. Superusers only.
+  A data app never calls it: its code would see raw responses."
   [_route-params
    _query-params
-   {:keys [action_id action parameters]}
+   {:keys [action_id parameters] draft :action}
    :- [:map {:closed true}
        [:action_id  {:optional true} [:maybe ::actions.schema/id]]
        [:action     {:optional true} [:maybe ::http-actions.schema/http-action.draft]]
        [:parameters {:optional true} [:maybe ::actions.schema/execute-parameter-values]]]]
   (api/check-superuser)
-  (api/check-400 (= 1 (count (keep identity [action_id action]))) (tru "Give either action_id or action."))
-  (let [action (if action_id
-                 (api/check-404 (actions/select-action :id action_id :archived false))
-                 action)]
-    (api/check-400 (actions/http-type? action) (tru "Only an HTTP action can be tested."))
+  (api/check-400 (or action_id draft) (tru "Give action_id, action, or both."))
+  (let [saved  (when action_id
+                 (api/check-404 (actions/select-action :id action_id :archived false)))
+        ;; a draft of a saved action runs as that action, so that its audit row and `{{action.entity_id}}` name it
+        action (cond
+                 (nil? draft) saved
+                 (nil? saved) draft
+                 :else        (merge (dissoc saved :http_action) draft))]
+    (api/check-400 (every? actions/http-type? (keep identity [saved draft])) (tru "Only an HTTP action can be tested."))
     (track-http-action-executed! action :admin-test)
+    (some-> draft resolve/check-draft)
     ;; a Ring response of its own, so that nothing of the upstream's answer, which the body holds, can be read as one
     {:status 200
      ;; the grant the superuser check above earns
@@ -144,23 +150,27 @@
     entity))
 
 (defn- action-file
-  "The `{:file_name :contents}` of the YAML file of the HTTP action that `definition` defines: its name in its folder
-  and its text as an export writes them once a pull reads it, with the definition's `collection_id` as written."
+  "The `{:file_name :contents :status}` of the YAML file of the HTTP action that `definition` defines: its name in its
+  folder and its text as an export writes them once a pull reads it, with the definition's `collection_id` as written,
+  and whether it can run on this instance (see [[resolve/statuses]])."
   [definition]
   (let [entity   (definition-entity definition)
         ;; the folder needn't be on the instance yet, and the file's name doesn't depend on it
         exported (as-exported :model/Action (dissoc entity :collection_id))]
     {:file_name (last (str/split (first (serialization/entity-file-paths (serialization/file-namer) [exported])) #"/"))
      :contents  (serialization/entity-yaml (cond-> exported
-                                             (:collection_id entity) (assoc :collection_id (:collection_id entity))))}))
+                                             (:collection_id entity) (assoc :collection_id (:collection_id entity))))
+     :status    (first (resolve/statuses [entity]))}))
 
 (api.macros/defendpoint :post "/generate" :- [:map {:closed true}
                                               [:file_name ms/NonBlankString]
-                                              [:contents  :string]]
+                                              [:contents  :string]
+                                              [:status    ::actions.schema/http-action.status]]
   "The YAML file of the HTTP action that `definition` defines, as Metabase writes it: its `file_name`, the name an
   export gives it in its folder, and its `contents`, those an export writes once a pull reads it, so remote sync finds
   it unchanged. Its `collection_id` is kept as written, whether this instance has that folder or not. It is checked as
-  a save checks it. Nothing is saved. Superusers only."
+  a save checks it. Its `status` says whether it could run on this instance once imported: `needs-setup` names the
+  secrets and env values it uses that have no value here. Nothing is saved. Superusers only."
   [_route-params
    _query-params
    {:keys [definition]} :- [:map {:closed true}

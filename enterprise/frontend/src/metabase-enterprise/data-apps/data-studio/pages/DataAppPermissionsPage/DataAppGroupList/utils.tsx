@@ -5,6 +5,7 @@ import { Ellipsified, Icon, type TreeTableColumnDef } from "metabase/ui";
 import type { DataApp, DataAppGroup } from "metabase-types/api";
 
 import { DataAppGroupDataAccess } from "./DataAppGroupDataAccess";
+import { DataAppGroupHttpActions } from "./DataAppGroupHttpActions";
 import { DataAppGroupMenu } from "./DataAppGroupMenu";
 
 const TYPE_COLUMN_WIDTH = 80;
@@ -43,6 +44,17 @@ function getDataAccessColumn(app: DataApp): TreeTableColumnDef<DataAppGroup> {
     minWidth: 200,
     cell: ({ row }) => (
       <DataAppGroupDataAccess app={app} group={row.original} />
+    ),
+  };
+}
+
+function getHttpActionsColumn(app: DataApp): TreeTableColumnDef<DataAppGroup> {
+  return {
+    id: "http_actions",
+    header: t`HTTP actions`,
+    minWidth: 200,
+    cell: ({ row }) => (
+      <DataAppGroupHttpActions app={app} group={row.original} />
     ),
   };
 }
@@ -86,6 +98,7 @@ export function getColumns({
     getNameColumn(),
     getMemberCountColumn(),
     getDataAccessColumn(app),
+    ...(app.allowed_http_actions.length > 0 ? [getHttpActionsColumn(app)] : []),
     ...(isTenantsEnabled ? [getTypeColumn()] : []),
     getActionsColumn(app),
   ];

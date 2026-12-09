@@ -1,3 +1,7 @@
+import type { WritebackActionId } from "./actions";
+import type { RegularCollectionId } from "./collection";
+import type { BaseEntityId } from "./entity-id";
+
 export type DataAppId = number;
 
 /**
@@ -32,6 +36,16 @@ export interface DataApp {
    * optionally with a `*.` wildcard.
    */
   allowed_hosts: string[];
+  /**
+   * Entity ids of the HTTP actions the app may call, including ids that name no live action. Only superusers receive
+   * it.
+   */
+  allowed_http_actions: BaseEntityId[];
+  /**
+   * The entity ids in `allowed_http_actions` that name no live HTTP action. The app still opens, and no viewer can run
+   * them. Only superusers receive it.
+   */
+  missing_actions?: BaseEntityId[];
   /** SHA-256 of the cached bundle; `null` while the app has none. */
   bundle_hash: string | null;
   created_at: string;
@@ -52,6 +66,11 @@ export interface DataAppRepoStatus {
 export interface SetDataAppEnabledRequest {
   slug: string;
   enabled: boolean;
+}
+
+export interface SetDataAppAllowedHttpActionsRequest {
+  slug: string;
+  entity_ids: BaseEntityId[];
 }
 
 export interface DataAppGroup {
@@ -79,7 +98,20 @@ export interface DataAppMissingTable {
   database_name: string;
 }
 
+/** An HTTP action that the app lists and that a group can't run, as it can't read the action's Data actions folder. */
+export interface DataAppMissingAction {
+  id: WritebackActionId;
+  entity_id: BaseEntityId;
+  name: string;
+  type: "http_action";
+  /** The action's folder, `null` at the Data actions root. */
+  collection: { id: RegularCollectionId; name: string } | null;
+  /** How many other actions share the folder, which a grant on it would let the group run too. */
+  other_action_count: number;
+}
+
 export interface DataAppGroupPermissionWarning {
   group_id: number;
   missing_tables: DataAppMissingTable[];
+  missing_actions: DataAppMissingAction[];
 }

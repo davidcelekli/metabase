@@ -186,6 +186,18 @@ describe("CollectionRowMenu", () => {
     expect(getMenuItem(/Change permissions/)).toBeInTheDocument();
   });
 
+  it("a read-only Data actions folder keeps Change permissions", async () => {
+    setup({ collection: { namespace: "data-actions", can_write: false } });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Folder options" }),
+    );
+
+    expect(getMenuItem(/Change permissions/)).toBeInTheDocument();
+    expect(queryMenuItem(/Edit folder details/)).not.toBeInTheDocument();
+    expect(queryMenuItem(/Archive/)).not.toBeInTheDocument();
+  });
+
   it("archives a collection after confirmation", async () => {
     const collection = createMockCollection({ id: 1, name: "Archived soon" });
     setupUpdateCollectionEndpoint(collection);

@@ -16,3 +16,6 @@ resources/frontend_client/app/iframeResizer.js
 
 # a fixture whose exact bytes a test asserts
 test_resources/static_test/app.js
+
+# the services file of a synced repository, as the instance generates it
+e2e/support/assets/data-apps/repositories/http-actions/services/metabase.services.ts

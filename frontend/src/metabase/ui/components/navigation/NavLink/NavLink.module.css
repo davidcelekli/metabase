@@ -76,6 +76,10 @@
   font-size: 14px;
 }
 
+.NavLinkDescription {
+  color: var(--mb-color-text-secondary);
+}
+
 .NavLinkChevron {
   color: var(--mb-color-text-primary);
 }

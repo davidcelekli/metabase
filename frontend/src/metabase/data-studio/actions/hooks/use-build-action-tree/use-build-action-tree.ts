@@ -2,11 +2,12 @@ import { useMemo } from "react";
 
 import {
   skipToken,
-  useListActionsQuery,
   useListCollectionsQuery,
+  useListDataActionsQuery,
 } from "metabase/api";
 import { isRootCollection } from "metabase/common/collections/utils";
 import type { TreeItem } from "metabase/data-studio/common/types";
+import { PLUGIN_DATA_APPS } from "metabase/plugins";
 import type { Collection } from "metabase-types/api";
 
 import { buildActiveActionTree, buildArchivedActionTree } from "./utils";
@@ -29,7 +30,8 @@ export function useBuildActionTree({
     data: actions,
     isLoading: isLoadingActions,
     error: actionsError,
-  } = useListActionsQuery({ archived });
+  } = useListDataActionsQuery({ archived });
+  const decorate = PLUGIN_DATA_APPS.useHttpActionRowDecorator();
   const {
     data: collections,
     isLoading: isLoadingCollections,
@@ -61,8 +63,18 @@ export function useBuildActionTree({
       error,
       rootCollection: collections.find(isRootCollection),
       tree: archived
-        ? buildArchivedActionTree(collections, actions, activeCollections ?? [])
-        : buildActiveActionTree(collections, actions, canCreateActions),
+        ? buildArchivedActionTree(
+            collections,
+            actions,
+            activeCollections ?? [],
+            decorate,
+          )
+        : buildActiveActionTree(
+            collections,
+            actions,
+            canCreateActions,
+            decorate,
+          ),
     };
   }, [
     actions,
@@ -73,6 +85,7 @@ export function useBuildActionTree({
     canCreateActions,
     collections,
     collectionsError,
+    decorate,
     isLoadingActions,
     isLoadingActiveCollections,
     isLoadingCollections,

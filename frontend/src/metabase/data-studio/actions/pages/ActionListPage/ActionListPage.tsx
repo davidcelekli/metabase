@@ -19,6 +19,7 @@ import {
   isCollectionData,
   openNewCollectionModal,
 } from "metabase/data-studio/common/utils";
+import { PLUGIN_DATA_APPS } from "metabase/plugins";
 import { useDispatch, useSelector } from "metabase/redux";
 import { useNavigate } from "metabase/router";
 import { Button, FixedSizeIcon, Icon, Menu } from "metabase/ui";
@@ -45,6 +46,7 @@ export function ActionListPage() {
   } = useActionDatabases();
   const isAdmin = useSelector(getUserIsAdmin);
   const canCreate = isAdmin && canCreateActions(databases);
+  const DataActionsTabs = PLUGIN_DATA_APPS.DataActionsTabs;
   const {
     tree,
     rootCollection,
@@ -76,6 +78,7 @@ export function ActionListPage() {
       searchQuery={searchQuery}
       emptyMessage={t`No actions yet`}
       createMenu={canCreate && <ActionsCreateMenu />}
+      tabs={isAdmin && DataActionsTabs !== null && <DataActionsTabs />}
       pageMenu={{
         label: t`Data action options`,
         actions: [

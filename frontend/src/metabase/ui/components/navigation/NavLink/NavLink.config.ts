@@ -12,6 +12,7 @@ export const navLinkOverrides = {
     classNames: {
       root: S.NavLink,
       label: S.NavLinkLabel,
+      description: S.NavLinkDescription,
       chevron: S.NavLinkChevron,
       section: S.NavLinkSection,
     },

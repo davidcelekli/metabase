@@ -20,6 +20,9 @@ describe("getCurrentTab", () => {
     ${"/data-studio/snippets/12"}                  | ${"snippets"}
     ${"/data-studio/actions"}                      | ${"actions"}
     ${"/data-studio/actions/34/run"}               | ${"actions"}
+    ${"/data-studio/actions/34/test"}              | ${"actions"}
+    ${"/data-studio/services"}                     | ${"actions"}
+    ${"/data-studio/services/3/secrets/4"}         | ${"actions"}
     ${"/data-studio/apps"}                         | ${"data-apps"}
     ${"/data-studio/apps/sales/actions/3/fields"}  | ${"data-apps"}
     ${"/data-studio/transforms/runs"}              | ${"transforms"}

@@ -249,6 +249,10 @@ const getAdminOnlyWriteHint = (namespace?: CollectionNamespace) =>
 const isAdminOnlyWriteNamespace = (namespace?: CollectionNamespace) =>
   getAdminOnlyWriteHint(namespace) != null;
 
+// Tenant groups may view Data actions folders: their members run the HTTP actions in them through data apps.
+const isTenantReadableNamespace = (namespace?: CollectionNamespace) =>
+  namespace === "data-actions";
+
 type CollectionOptionsOpts = {
   value: DataPermissionValue;
   isIACollection: boolean;
@@ -322,6 +326,8 @@ export const getCollectionsPermissionEditor = createSelector(
     const toggleLabel = hasChildren ? getToggleLabel(namespace) : null;
     const isAdminOnlyWrite = isAdminOnlyWriteNamespace(namespace);
     const isTenantCollection = PLUGIN_TENANTS.isTenantCollection(collection);
+    const isTenantReadable = isTenantReadableNamespace(namespace);
+    const canHoldTenantGroups = isTenantCollection || isTenantReadable;
 
     const sortedGroups = [...groups].sort(
       (a, b) => getGroupSortOrder(a) - getGroupSortOrder(b),
@@ -332,7 +338,10 @@ export const getCollectionsPermissionEditor = createSelector(
         const isExternalUsersGroup = PLUGIN_TENANTS.isExternalUsersGroup(group);
         const isTenantGroup = PLUGIN_TENANTS.isTenantGroup(group);
         const isExternal = isExternalUsersGroup || isTenantGroup;
-        const groupType = getSpecialGroupType(group, isExternal);
+        const groupType = getSpecialGroupType(
+          group,
+          isExternal && !isTenantReadable,
+        );
         const isLibrary = isLibraryRootOrSubCollection(collection);
         const defaultGroup = _.find(
           groups,
@@ -341,7 +350,7 @@ export const getCollectionsPermissionEditor = createSelector(
             : isDefaultGroup,
         );
 
-        if (isTenantGroup && !isTenantCollection) {
+        if (isTenantGroup && !canHoldTenantGroups) {
           return null;
         }
 
@@ -387,7 +396,7 @@ export const getCollectionsPermissionEditor = createSelector(
         );
 
         const isDisabled =
-          (!isTenantCollection && isExternal) || disabledTooltip !== null;
+          (!canHoldTenantGroups && isExternal) || disabledTooltip !== null;
 
         return {
           id: group.id,
