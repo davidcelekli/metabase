@@ -379,7 +379,7 @@ export const ANALYSIS_FINDING_ERROR_TYPES = [
   "missing-table-alias",
   "duplicate-column",
   "syntax-error",
-  "validation-error",
+  "validation-exception-error",
   "test-refusal",
 ] as const;
 export type AnalysisFindingErrorType =
