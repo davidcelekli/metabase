@@ -447,7 +447,10 @@
       (when-not (or (shared-tenant-collection? collection)
                     ;; Tenant groups access data apps through read grants on its resource collection.
                     (and (pos-int? (:id collection))
-                         (data-perms/collection-owned-by-data-app? (:id collection))))
+                         (data-perms/collection-owned-by-data-app? (:id collection)))
+                    ;; and run the HTTP actions an app lists through read grants on their data actions folders, the
+                    ;; root included, whose map has no id.
+                    (= "data-actions" (some-> (:namespace collection) name)))
         (throw (ex-info (tru "Tenant groups cannot receive access to non-tenant collections.") {}))))))
 
 (mu/defn revoke-collection-permissions!

@@ -1,0 +1,204 @@
+(ns metabase-enterprise.http-actions.api
+  "`/api/ee/http-action/` endpoints, and the data apps feature's side of `POST /api/action/:id/execute` for an HTTP
+  action."
+  (:require
+   [clojure.string :as str]
+   [metabase-enterprise.http-actions.definition :as definition]
+   [metabase-enterprise.http-actions.execute :as execute]
+   [metabase-enterprise.http-actions.limits :as limits]
+   [metabase-enterprise.http-actions.resolve :as resolve]
+   [metabase-enterprise.http-actions.schema :as http-actions.schema]
+   [metabase-enterprise.http-request.core :as http-request]
+   [metabase.actions.core :as actions]
+   [metabase.actions.schema :as actions.schema]
+   [metabase.analytics.core :as analytics]
+   [metabase.api.common :as api]
+   [metabase.api.macros :as api.macros]
+   [metabase.api.routes.common :refer [+auth]]
+   [metabase.data-apps.core :as data-apps]
+   [metabase.lib.schema.common :as lib.schema.common]
+   [metabase.premium-features.core :refer [defenterprise]]
+   [metabase.serialization.core :as serialization]
+   [metabase.util :as u]
+   [metabase.util.api-error :as api-error]
+   [metabase.util.i18n :refer [tru]]
+   [metabase.util.malli.schema :as ms])
+  (:import
+   (clojure.lang ExceptionInfo)))
+
+(set! *warn-on-reflection* true)
+
+(defn- track-http-action-executed!
+  "Send the Snowplow event of a run of the HTTP `action`, saved or a draft, under the grant `http-grant`, which is its
+  source."
+  [action http-grant]
+  (analytics/track-event! :snowplow/action
+                          (cond-> {:event  :action-executed
+                                   :source http-grant
+                                   :type   (keyword (:type action))}
+                            (:id action) (assoc :action_id (:id action)))))
+
+(defn- retry-after-response
+  "The error response to `e`, an error of an HTTP action's call that says when to retry, with that as its `Retry-After`
+  header, as the API's error handling would answer `e` otherwise."
+  [^ExceptionInfo e]
+  (let [{:keys [status-code retry-after] :as data} (ex-data e)]
+    {:status  status-code
+     :headers {"Retry-After" (str retry-after)}
+     :body    (merge {:message (ex-message e)} (api-error/response-data data))}))
+
+(defenterprise execute-http-action!
+  "Run the HTTP `action` with `parameters` under the grant a data app's `request` gives, in place of the read check,
+  which only admins pass. The grant is checked before the archived 404. A call over [[limits/check-call!]] gets a 429
+  with a `Retry-After` header."
+  :feature :data-apps
+  [request action parameters]
+  (let [grant             (data-apps/http-action-grant request action)
+        _                 (api/check-404 (not (:archived action)))
+        client-request-id (get-in request [:headers "x-metabase-request-id"])]
+    (try
+      (limits/check-call!)
+      (track-http-action-executed! action (:http-grant grant))
+      ;; a Ring response, as the result's fields come from the upstream: returned as they are, `status`, `body` and
+      ;; `headers` fields would make the response
+      {:status 200
+       :body   (actions/execute-action! action parameters (assoc grant :client-request-id client-request-id))}
+      (catch ExceptionInfo e
+        (if (:retry-after (ex-data e))
+          (retry-after-response e)
+          (throw e))))))
+
+(api.macros/defendpoint :post "/test" :- [:map {:closed                  true
+                                                :openapi/response-schema ::http-actions.schema/http-action.test-run}
+                                          [:status [:= 200]]
+                                          [:body   ::http-actions.schema/http-action.test-run]]
+  "Run an HTTP action, the saved one with `action_id` or the draft `action`, with `parameters`, and return the request
+  as sent, the raw response and the result, or the error when the request failed once rendered, with secrets masked.
+  Superusers only. A data app never calls it: its code would see raw responses."
+  [_route-params
+   _query-params
+   {:keys [action_id action parameters]}
+   :- [:map {:closed true}
+       [:action_id  {:optional true} [:maybe ::actions.schema/id]]
+       [:action     {:optional true} [:maybe ::http-actions.schema/http-action.draft]]
+       [:parameters {:optional true} [:maybe ::actions.schema/execute-parameter-values]]]]
+  (api/check-superuser)
+  (api/check-400 (= 1 (count (keep identity [action_id action]))) (tru "Give either action_id or action."))
+  (let [action (if action_id
+                 (api/check-404 (actions/select-action :id action_id :archived false))
+                 action)]
+    (api/check-400 (actions/http-type? action) (tru "Only an HTTP action can be tested."))
+    (track-http-action-executed! action :admin-test)
+    ;; a Ring response of its own, so that nothing of the upstream's answer, which the body holds, can be read as one
+    {:status 200
+     ;; the grant the superuser check above earns
+     :body   (execute/test-http-action! action (update-keys parameters name) {:http-grant :admin-test})}))
+
+(defn- refusal
+  "A 400 with `errors`, messages by key, and `message` followed by them."
+  [message errors]
+  (ex-info (str message " " (actions/errors-summary errors)) {:status-code 400 :errors errors}))
+
+(defn- check-entity
+  "Throws a 400 unless a pull takes `entity`, an entity of `model`, as it is: with no key it would drop, and as the spec
+  of `model` accepts it."
+  [model entity]
+  (let [external (serialization/external-entity model entity)
+        dropped  (remove (set (keys external)) (keys entity))]
+    (api/check-400 (empty? dropped)
+                   (tru "A pull would drop {0}." (str/join ", " (sort (map u/qualified-name dropped)))))
+    (try
+      (serialization/check-entity model external)
+      (catch ExceptionInfo e
+        (throw (ex-info (ex-message e) {:status-code 400} e))))))
+
+(defn- as-exported
+  "The entity an export writes once a pull reads `entity`, an entity of `model`: the import and export transforms of a
+  pull and the export after it, without saving the row in between."
+  [model entity]
+  (let [exported (first (serialization/export-batch model (serialization/import model [entity])))]
+    (when (instance? Throwable exported)
+      (throw exported))
+    exported))
+
+(defn- definition-entity
+  "The entity of the HTTP action that `definition` defines, as a pull reads its file. Throws a 400 for a definition
+  [[http-actions.schema/http-action.definition]] refuses, one of another type of action, one without an entity id, and
+  one a save refuses."
+  [definition]
+  (let [entity (assoc definition :serdes/meta [{:model "Action"}])]
+    (when-let [problems (seq (definition/schema-problems ::http-actions.schema/http-action.definition definition []))]
+      (throw (refusal (tru "The HTTP action definition is invalid:") (definition/errors problems))))
+    (api/check-400 (actions/http-type? entity)
+                   (tru "The definition isn''t an HTTP action: its type isn''t http_action."))
+    ;; a pull would give an action without one a new entity id each time, so its file would never match git
+    (api/check-400 (some? (:entity_id entity)) (tru "An HTTP action definition needs an entity_id."))
+    (resolve/validate! [entity] false)
+    (check-entity :model/Action entity)
+    entity))
+
+(defn- action-file
+  "The `{:file_name :contents}` of the YAML file of the HTTP action that `definition` defines: its name in its folder
+  and its text as an export writes them once a pull reads it, with the definition's `collection_id` as written."
+  [definition]
+  (let [entity   (definition-entity definition)
+        ;; the folder needn't be on the instance yet, and the file's name doesn't depend on it
+        exported (as-exported :model/Action (dissoc entity :collection_id))]
+    {:file_name (last (str/split (first (serialization/entity-file-paths (serialization/file-namer) [exported])) #"/"))
+     :contents  (serialization/entity-yaml (cond-> exported
+                                             (:collection_id entity) (assoc :collection_id (:collection_id entity))))}))
+
+(api.macros/defendpoint :post "/generate" :- [:map {:closed true}
+                                              [:file_name ms/NonBlankString]
+                                              [:contents  :string]]
+  "The YAML file of the HTTP action that `definition` defines, as Metabase writes it: its `file_name`, the name an
+  export gives it in its folder, and its `contents`, those an export writes once a pull reads it, so remote sync finds
+  it unchanged. Its `collection_id` is kept as written, whether this instance has that folder or not. It is checked as
+  a save checks it. Nothing is saved. Superusers only."
+  [_route-params
+   _query-params
+   {:keys [definition]} :- [:map {:closed true}
+                            [:definition ::lib.schema.common/open-json.object]]]
+  (api/check-superuser)
+  (action-file definition))
+
+(defn- service-entity
+  "The entity of the HTTP service that `contents`, the text of its file, defines, as a pull reads it. Throws a 400 for
+  text that isn't the YAML of an HTTP service, and for a service whose definition a save refuses."
+  [contents]
+  (let [entity (try
+                 (serialization/parse-entity-yaml contents)
+                 (catch Exception e
+                   (throw (ex-info (tru "The file isn''t YAML: {0}" (ex-message e)) {:status-code 400} e))))]
+    (api/check-400 (and (map? entity) (= "HttpService" (:model (last (:serdes/meta entity)))))
+                   (tru "The file isn''t an HTTP service''s."))
+    (check-entity :model/HttpService entity)
+    (when-let [errors (not-empty (definition/errors (http-request/service-problems entity)))]
+      (throw (refusal (tru "The HTTP service is invalid:") errors)))
+    entity))
+
+(defn- service-file
+  "The `{:path :contents}` of the YAML file of the HTTP service that `contents`, the text of its file, defines: its
+  path in the repository and its text as an export writes them once a pull reads it."
+  [contents]
+  (let [service  (service-entity contents)
+        exported (as-exported :model/HttpService service)]
+    {:path     (first (serialization/entity-file-paths (serialization/file-namer) [exported]))
+     :contents (serialization/entity-yaml exported)}))
+
+(api.macros/defendpoint :post "/generate-service" :- [:map {:closed true}
+                                                      [:path     ms/NonBlankString]
+                                                      [:contents :string]]
+  "The YAML file of the HTTP service that `contents`, the text of its file, defines, as Metabase writes it: its `path`
+  in the repository and its `contents`, those an export writes once a pull reads it, so remote sync finds it
+  unchanged. Its definition is checked as a save checks it. Nothing is saved. Superusers only."
+  [_route-params
+   _query-params
+   {:keys [contents]} :- [:map {:closed true}
+                          [:contents ms/NonBlankString]]]
+  (api/check-superuser)
+  (service-file contents))
+
+(def routes
+  "`/api/ee/http-action` routes."
+  (api.macros/ns-handler *ns* +auth))
