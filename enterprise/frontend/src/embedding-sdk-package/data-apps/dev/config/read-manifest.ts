@@ -7,6 +7,8 @@ import { load as parseYaml } from "js-yaml";
 export type DataAppManifest = {
   slug?: string;
   allowed_hosts?: string[];
+  /** The entity IDs of the HTTP actions the app may run. */
+  allowed_http_actions: string[];
   /** The entity ID of the app's collection, whose file sits under the repository's `collections/data_apps/`. */
   collection?: string;
 };
@@ -28,8 +30,9 @@ const parseCollection = (
   return value;
 };
 
-const parseAllowedHosts = (
+const parseStringList = (
   value: unknown,
+  key: string,
   manifestPath: string,
 ): string[] | undefined => {
   if (value == null) {
@@ -37,14 +40,14 @@ const parseAllowedHosts = (
   }
 
   if (!Array.isArray(value)) {
-    throw new Error(`${manifestPath}: "allowed_hosts" must be a list.`);
+    throw new Error(`${manifestPath}: "${key}" must be a list.`);
   }
 
   if (!value.every(isString)) {
-    const nonString = value.find((host) => !isString(host));
+    const nonString = value.find((entry) => !isString(entry));
 
     throw new Error(
-      `${manifestPath}: every "allowed_hosts" entry must be a string, got ${JSON.stringify(
+      `${manifestPath}: every "${key}" entry must be a string, got ${JSON.stringify(
         nonString,
       )}.`,
     );
@@ -91,14 +94,28 @@ export const readManifest = (
     );
   }
 
-  const raw: { slug?: unknown; allowed_hosts?: unknown; collection?: unknown } =
-    typeof parsed === "object" && parsed !== null ? parsed : {};
+  const raw: {
+    slug?: unknown;
+    allowed_hosts?: unknown;
+    allowed_http_actions?: unknown;
+    collection?: unknown;
+  } = typeof parsed === "object" && parsed !== null ? parsed : {};
 
   return {
     manifestPath,
     manifest: {
       slug: parseSlug(raw.slug, manifestPath),
-      allowed_hosts: parseAllowedHosts(raw.allowed_hosts, manifestPath),
+      allowed_hosts: parseStringList(
+        raw.allowed_hosts,
+        "allowed_hosts",
+        manifestPath,
+      ),
+      allowed_http_actions:
+        parseStringList(
+          raw.allowed_http_actions,
+          "allowed_http_actions",
+          manifestPath,
+        ) ?? [],
       collection: parseCollection(raw.collection, manifestPath),
     },
   };

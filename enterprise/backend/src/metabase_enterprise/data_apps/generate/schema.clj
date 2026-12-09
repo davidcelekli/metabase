@@ -16,6 +16,7 @@
    [metabase-enterprise.data-apps.generate.schema.javascript :as schemas.javascript]
    [metabase-enterprise.data-apps.generate.schema.render :as schemas.render]
    [metabase-enterprise.data-apps.generate.schema.source :as schemas.source]
+   [metabase.serialization.core :as serialization]
    [metabase.system.core :as system])
   (:import
    (java.time Instant)))
@@ -72,3 +73,13 @@
   [selection]
   [{:path     "src/metabase.schema.ts"
     :contents (-> (fetch-items selection) create-schema render-typescript)}])
+
+(defn services-file
+  "The text of the `services/metabase.services.ts` file of a synced repository, from which the definitions of its HTTP
+  actions name their services: the entity id of each of `services`, HTTP services as selected, exported under its name
+  slugified, as the name of its YAML file is."
+  [services]
+  (-> (schemas.common/keyed-map (for [{:keys [id name entity_id]} services]
+                                  {:key (serialization/slugify-name name) :id id :entityId entity_id}))
+      schemas.render/services->ast
+      schemas.javascript/render-js))

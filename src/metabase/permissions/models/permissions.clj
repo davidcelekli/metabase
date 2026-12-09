@@ -219,19 +219,34 @@
 
 ;;; -------------------------------------------- Permissions Checking Fns --------------------------------------------
 
+(mu/defn collections-read-access-group-ids :- [:map-of [:maybe ms/PositiveInt] [:set ms/PositiveInt]]
+  "The set of `PermissionsGroup` ids holding a stored read (or read-write) permission row for each of the collections
+  with `collection-ids`, a `nil` id naming the Root Collection of the `:namespace` option, the default namespace's
+  without it. Reflects explicit grant rows only, so groups whose access is implicit don't appear: the Administrators
+  group never does (it has no stored collection rows in normal operation), and collections that don't use grant rows
+  at all (personal collections and their descendants, trash) get an empty set."
+  [collection-ids      :- [:sequential [:maybe ms/PositiveInt]]
+   {:keys [namespace]} :- [:map [:namespace {:optional true} [:maybe ms/KeywordOrString]]]]
+  (let [ids        (distinct collection-ids)
+        id-by-path (into {}
+                         (for [id   ids
+                               :let [collection-or-root (or id (cond-> {:metabase.collections.models.collection.root/is-root? true}
+                                                                 namespace (assoc :namespace namespace)))]
+                               path [(permissions.path/collection-read-path collection-or-root)
+                                     (permissions.path/collection-readwrite-path collection-or-root)]]
+                           [path id]))]
+    (reduce (fn [acc [group-id object]]
+              (update acc (id-by-path object) conj group-id))
+            (zipmap ids (repeat #{}))
+            (when (seq id-by-path)
+              (permissions.db/object-group-pairs (vec (keys id-by-path)))))))
+
 (mu/defn collection-read-access-group-ids :- [:set ms/PositiveInt]
-  "Set of `PermissionsGroup` ids holding a stored read (or read-write) permission row for the collection with
-  `collection-id`, or for the Root Collection when `collection-id` is `nil`. Reflects explicit grant rows only, so
-  groups whose access is implicit don't appear: the Administrators group never does (it has no stored collection
-  rows in normal operation), and collections that don't use grant rows at all (personal collections and their
-  descendants, trash) return an empty set."
+  "The set of `PermissionsGroup` ids holding a stored read (or read-write) permission row for the collection with
+  `collection-id`, or for the Root Collection when `collection-id` is `nil`, as [[collections-read-access-group-ids]]
+  reads them."
   [collection-id :- [:maybe ms/PositiveInt]]
-  (let [collection-or-root (or collection-id
-                               {:metabase.collections.models.collection.root/is-root? true})]
-    (or (permissions.db/group-ids-with-permission-objects
-         [(permissions.path/collection-read-path collection-or-root)
-          (permissions.path/collection-readwrite-path collection-or-root)])
-        #{})))
+  (get (collections-read-access-group-ids [collection-id] {}) collection-id))
 
 ;;; +----------------------------------------------------------------------------------------------------------------+
 ;;; |                                               ENTITY + LIFECYCLE                                               |

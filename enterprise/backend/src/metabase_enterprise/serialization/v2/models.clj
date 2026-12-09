@@ -73,6 +73,7 @@
   For example, the models should also have their entity_id fields populated (if they have one)."
   [:model/DashboardCard
    :model/DashboardTab
+   :model/DataAppAllowedHttpAction
    :model/ParameterCard
    :model/DashboardCardSeries
    :model/MetabotPrompt

@@ -8,6 +8,7 @@ import {
   DATA_APP_DEV_ENTRY_VIRTUAL_ID,
 } from "build-configs/embedding-sdk/constants/data-app-virtual-modules";
 
+import { findDefinitionFiles } from "../config/definition-files";
 import {
   DATA_APP_BUNDLE_URL,
   DATA_APP_REBUILT_EVENT,
@@ -25,8 +26,16 @@ jest.mock("../config/build-config", () => ({
   dataAppLibBuild: () => ({}),
 }));
 jest.mock("node:fs");
+jest.mock("../config/definition-files", () => ({
+  findDefinitionFiles: jest.fn(async () => []),
+  getDefinitionDirectories: (repoRoot: string) => [
+    `${repoRoot}/collections/data_actions`,
+    `${repoRoot}/services`,
+  ],
+}));
 
 const mockedBuild = jest.mocked(build);
+const mockedFindDefinitionFiles = jest.mocked(findDefinitionFiles);
 const mockedLoadEnv = jest.mocked(loadEnv);
 const mockedFs = jest.mocked(fs);
 
@@ -58,6 +67,8 @@ const DEV_CSP = "connect-src 'self'; form-action 'none'; frame-src 'none'";
 
 const APP_SLUG = "test-app";
 
+const REPO_ROOT = "/repo";
+
 const isJson = (payload: unknown): payload is string =>
   typeof payload === "string" && /^\s*[[{]/.test(payload);
 
@@ -86,7 +97,10 @@ class FakeDevServer {
       this.wsListeners.get(event)?.(message),
   };
 
+  readonly restart = jest.fn(async () => undefined);
+
   readonly watcher = {
+    add: jest.fn(),
     on: jest.fn((event: string, handler: (...args: unknown[]) => unknown) => {
       this.watchListeners.set(event, [
         ...(this.watchListeners.get(event) ?? []),
@@ -186,13 +200,19 @@ type TestPlugin = {
   configureServer: (server: FakeDevServer) => Promise<() => void>;
 };
 
-function makePlugin(appSlug: string, allowedHosts: string[] = []): TestPlugin {
+function makePlugin(
+  appSlug: string,
+  allowedHosts: string[] = [],
+  allowedHttpActions: string[] = [],
+): TestPlugin {
   // Vite declares every hook on `Plugin` as an `ObjectHook` union (a function or
   // a `{ handler }` object) bound to Rollup's plugin context. The tests call the
   // hooks we return as plain functions, which no assignable type expresses.
   return dataAppSandboxDevPlugin(
     appSlug,
     allowedHosts,
+    allowedHttpActions,
+    REPO_ROOT,
   ) as unknown as TestPlugin;
 }
 
@@ -276,6 +296,15 @@ describe("dataAppSandboxDevPlugin", () => {
       expect(source).not.toContain("mb_dev_key");
     });
 
+    it("exports allowedHttpActions", () => {
+      const plugin = makePlugin(APP_SLUG, [], ["requestDiscount000001"]);
+      const source = plugin.load(RESOLVED(DATA_APP_DEV_CONFIG_VIRTUAL_ID));
+
+      expect(source).toContain(
+        `export const allowedHttpActions = ${JSON.stringify(["requestDiscount000001"])};`,
+      );
+    });
+
     it("does not load unrelated ids", () => {
       expect(setup().plugin.load("\0other")).toBeUndefined();
     });
@@ -350,6 +379,79 @@ describe("dataAppSandboxDevPlugin", () => {
       );
 
       expect(mockedBuild).toHaveBeenCalledTimes(3);
+    });
+
+    describe("definition files", () => {
+      const DEFINITIONS = path.join(
+        REPO_ROOT,
+        "collections/data_actions/metabase.http-actions.ts",
+      );
+      const NEW_DEFINITIONS = path.join(
+        REPO_ROOT,
+        "collections/data_actions/crm/metabase.http-actions.ts",
+      );
+
+      beforeEach(() => {
+        mockedFindDefinitionFiles.mockResolvedValue([DEFINITIONS]);
+      });
+
+      afterEach(() => {
+        mockedFindDefinitionFiles.mockResolvedValue([]);
+      });
+
+      it("watches the directories a definition file appears in", async () => {
+        const { server } = await setup();
+
+        expect(server.watcher.add).toHaveBeenCalledWith([
+          path.join(REPO_ROOT, "collections/data_actions"),
+          path.join(REPO_ROOT, "services"),
+        ]);
+      });
+
+      it("rebuilds and notifies the client when a definition file changes", async () => {
+        const { server } = await setup();
+
+        await server.watcher.emit("all", "change", DEFINITIONS);
+
+        expect(mockedBuild).toHaveBeenCalledTimes(2);
+        expect(server.ws.send).toHaveBeenCalledWith({
+          type: "custom",
+          event: DATA_APP_REBUILT_EVENT,
+        });
+        expect(server.restart).not.toHaveBeenCalled();
+      });
+
+      it("restarts the dev server when a new definition file appears, to serve it", async () => {
+        const { server } = await setup();
+        mockedFindDefinitionFiles.mockResolvedValue([
+          NEW_DEFINITIONS,
+          DEFINITIONS,
+        ]);
+
+        await server.watcher.emit("all", "add", NEW_DEFINITIONS);
+
+        expect(server.restart).toHaveBeenCalledTimes(1);
+        expect(mockedBuild).toHaveBeenCalledTimes(1);
+      });
+
+      it("ignores the other files of those directories", async () => {
+        const { server } = await setup();
+
+        await server.watcher.emit(
+          "all",
+          "add",
+          path.join(REPO_ROOT, "collections/data_actions/crm/other.ts"),
+        );
+        await server.watcher.emit(
+          "all",
+          "change",
+          path.join(REPO_ROOT, "services/crm.yaml"),
+        );
+
+        expect(server.restart).not.toHaveBeenCalled();
+        expect(mockedBuild).toHaveBeenCalledTimes(1);
+        expect(server.ws.send).not.toHaveBeenCalled();
+      });
     });
 
     it("ignores changes outside the app's src/", async () => {

@@ -47,7 +47,10 @@
  [metabase.actions.audit
   with-audited-execution]
  [metabase.actions.db
-  http-actions]
+  action-counts-by-collection
+  http-actions
+  unarchived-http-action-clause
+  unarchived-http-actions]
  [metabase.actions.error
   incorrect-value-type
   violate-check-constraint
@@ -69,6 +72,7 @@
   query-with-parameter-values
   remap-parameter-keys]
  [metabase.actions.models
+  actions-in-readable-collections
   adhoc-action
   check-action-databases-enabled
   check-implicit-action-table-pk

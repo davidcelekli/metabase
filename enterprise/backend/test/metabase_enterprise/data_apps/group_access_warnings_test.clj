@@ -4,12 +4,14 @@
    [metabase-enterprise.data-apps.group-access :as group-access]
    [metabase-enterprise.data-apps.test-util :as data-apps.tu]
    [metabase-enterprise.dependencies.test-util :as deps.test]
+   [metabase.collections.models.collection :as collection]
    [metabase.lib.core :as lib]
    [metabase.lib.metadata :as lib.metadata]
    [metabase.permissions-rest.data-permissions.graph :as data-perms.graph]
    [metabase.permissions.core :as perms]
    [metabase.permissions.models.permissions-group-membership :as perms-group-membership]
    [metabase.test :as mt]
+   [metabase.util :as u]
    [metabase.warehouse-schema.models.table-user-settings :as table-user-settings]
    [toucan2.core :as t2]))
 
@@ -77,9 +79,10 @@
                           (deps.test/synchronously-run-dependency-job!)
                           (perms/set-database-permission! (:id group) (mt/id) :perms/view-data :blocked)
                           (group-access/add-groups! app [(:id group)])
-                          (is (=? [{:group_id       (:id group)
-                                    :missing_tables [{:id (mt/id :categories)} {:id (mt/id :checkins)}
-                                                     {:id (mt/id :orders)} {:id (mt/id :venues)}]}]
+                          (is (=? [{:group_id        (:id group)
+                                    :missing_tables  [{:id (mt/id :categories)} {:id (mt/id :checkins)}
+                                                      {:id (mt/id :orders)} {:id (mt/id :venues)}]
+                                    :missing_actions []}]
                                   (group-access/permission-warnings app)))))))))))))))))
 
 (deftest group-permission-warnings-exclude-inactive-tables-test
@@ -124,8 +127,9 @@
           (perms/set-database-permission! (:id group) (mt/id) :perms/view-data :blocked)
           (group-access/add-groups! app [(:id group)])
           (perms/set-table-permission! (perms/all-users-group) (mt/id :venues) :perms/view-data :unrestricted)
-          (is (=? [{:group_id (:id group)
-                    :missing_tables [{:id (mt/id :orders) :name "Orders" :database_id (mt/id)}]}]
+          (is (=? [{:group_id        (:id group)
+                    :missing_tables  [{:id (mt/id :orders) :name "Orders" :database_id (mt/id)}]
+                    :missing_actions []}]
                   (mt/user-http-request :crowberto :get 200 (data-apps.tu/app-url app "group-permission-warnings")))))))))
 
 (deftest group-permission-warnings-preserve-permissions-test
@@ -292,7 +296,8 @@
                                     {:id (:id owls) :name "Owls" :schema "PUBLIC"
                                      :database_id (:id aviary) :database_name "Aviary"}
                                     {:id (:id albatrosses) :name "Albatrosses" :schema nil
-                                     :database_id (:id zoo) :database_name "Zoo"}]}]
+                                     :database_id (:id zoo) :database_name "Zoo"}]
+                   :missing_actions []}]
                  (mt/user-http-request :crowberto :get 200 (data-apps.tu/app-url app "group-permission-warnings")))))))))
 
 (deftest tenant-group-warnings-do-not-inherit-internal-access-test
@@ -310,3 +315,111 @@
               (is (= [] (group-access/permission-warnings app))))
             (perms/set-table-permission! group (mt/id :venues) :perms/view-data :unrestricted)
             (is (= [] (group-access/permission-warnings app)))))))))
+
+(defn- do-with-listing-app!
+  "Call `f` with a data app with no tables that lists the entity ids `listed`, and two groups, `:a` and `:b`, that can
+  open it, by key."
+  [listed f]
+  (mt/with-temp [:model/Collection       {app-coll-id :id} {:namespace :data-apps}
+                 :model/DataApp          app               {:resource_collection_id app-coll-id}
+                 :model/PermissionsGroup {a :id}           {}
+                 :model/PermissionsGroup {b :id}           {}]
+    (t2/insert! :model/DataAppAllowedHttpAction
+                (for [entity-id listed] {:data_app_id (:id app) :action_entity_id entity-id}))
+    (group-access/add-groups! app [a b])
+    (f app {:a a :b b})))
+
+(defn- http-action
+  "The attributes of a temp HTTP action in the Collection with `collection-id`, nil for the Data actions root."
+  [collection-id]
+  {:type :http_action :name (str "a" (mt/random-name)) :collection_id collection-id})
+
+(def ^:private data-actions-root
+  (assoc collection/root-collection :namespace "data-actions"))
+
+(deftest missing-actions-test
+  (mt/with-premium-features #{:data-apps}
+    (mt/with-temp [:model/Collection {folder-id :id}                   {:namespace "data-actions" :name "Deals"}
+                   :model/Action     {action-id :id eid :entity_id
+                                      action-name :name}               (http-action folder-id)]
+      (do-with-listing-app!
+       [eid]
+       (fn [app {:keys [a b]}]
+         (perms/grant-collection-read-permissions! a folder-id)
+         (testing "a group that can open the app but can't read the folder of an HTTP action it lists is warned"
+           (is (= [{:group_id        b
+                    :missing_tables  []
+                    :missing_actions [{:id                 action-id
+                                       :entity_id          eid
+                                       :name               action-name
+                                       :type               "http_action"
+                                       :collection         {:id folder-id :name "Deals"}
+                                       :other_action_count 0}]}]
+                  (group-access/permission-warnings app))))
+         (testing "through the API too"
+           (is (=? [{:group_id b :missing_tables [] :missing_actions [{:entity_id eid :type "http_action"}]}]
+                   (mt/user-http-request :crowberto :get 200 (data-apps.tu/app-url app "group-permission-warnings"))))))))))
+
+(deftest missing-actions-root-test
+  (mt/with-premium-features #{:data-apps}
+    (mt/with-temp [:model/Action {eid :entity_id} (http-action nil)]
+      (do-with-listing-app!
+       [eid]
+       (fn [app {:keys [a b]}]
+         (perms/grant-collection-read-permissions! a data-actions-root)
+         (testing "an action at the Data actions root is missing for a group that doesn't read that root, though All
+                  Users reads the default root"
+           (is (contains? (perms/collection-read-access-group-ids nil) (:id (perms/all-users-group))))
+           (is (=? [{:group_id b :missing_actions [{:entity_id eid :collection nil}]}]
+                   (group-access/permission-warnings app)))))))))
+
+(deftest missing-actions-inherited-test
+  (mt/with-premium-features #{:data-apps :tenants}
+    (mt/with-temporary-setting-values [use-tenants true]
+      (mt/with-temp [:model/Collection       {folder-id :id}  {:namespace "data-actions"}
+                     :model/Action           {eid :entity_id} (http-action folder-id)
+                     :model/PermissionsGroup {tenant-id :id}  {:is_tenant_group true}]
+        (do-with-listing-app!
+         [eid]
+         (fn [app _groups]
+           (group-access/add-groups! app [tenant-id])
+           (testing "no internal group misses an action whose folder All Users reads, but a tenant group doesn't inherit it"
+             (perms/grant-collection-read-permissions! (perms/all-users-group) folder-id)
+             (try
+               (is (=? [{:group_id tenant-id :missing_actions [{:entity_id eid}]}]
+                       (group-access/permission-warnings app)))
+               (finally
+                 (perms/revoke-collection-permissions! (perms/all-users-group) folder-id))))
+           (testing "a tenant group inherits the read of All tenant users"
+             (perms/grant-collection-read-permissions! (perms/all-external-users-group) folder-id)
+             (try
+               (is (=? [{:missing_actions [{:entity_id eid}]} {:missing_actions [{:entity_id eid}]}]
+                       (group-access/permission-warnings app)))
+               (is (not-any? #(= tenant-id (:group_id %)) (group-access/permission-warnings app)))
+               (finally
+                 (perms/revoke-collection-permissions! (perms/all-external-users-group) folder-id))))))))))
+
+(deftest missing-actions-skip-dead-test
+  (mt/with-premium-features #{:data-apps}
+    (mt/with-temp [:model/Collection {folder-id :id}   {:namespace "data-actions"}
+                   :model/Action     {archived :entity_id} (assoc (http-action folder-id) :archived true)
+                   :model/Action     {implicit :entity_id} {:type :implicit :collection_id folder-id}]
+      (do-with-listing-app!
+       [archived implicit (u/generate-nano-id)]
+       (fn [app _groups]
+         (testing "an archived action, an action that isn't an HTTP action and an unknown id warn no one"
+           (is (= [] (group-access/permission-warnings app)))))))))
+
+(deftest missing-actions-shared-folder-test
+  (mt/with-premium-features #{:data-apps}
+    (mt/with-temp [:model/Collection {folder-id :id}  {:namespace "data-actions" :name "Deals"}
+                   :model/Action     {eid :entity_id} (http-action folder-id)
+                   :model/Action     _                (http-action folder-id)
+                   :model/Action     _                {:type :implicit :collection_id folder-id}
+                   :model/Action     _                (assoc (http-action folder-id) :archived true)]
+      (do-with-listing-app!
+       [eid]
+       (fn [app {:keys [a]}]
+         (testing "a warning says how many other live actions a grant on the folder would open"
+           (is (=? {:group_id a :missing_actions [{:entity_id eid :other_action_count 2}]}
+                   (first (filter (comp #{a} :group_id) (group-access/permission-warnings app)))))))))))

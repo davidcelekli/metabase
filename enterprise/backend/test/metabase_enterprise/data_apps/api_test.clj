@@ -9,6 +9,7 @@
    [metabase-enterprise.data-apps.generate.schema.table :as schemas.table]
    [metabase-enterprise.data-apps.group-access :as group-access]
    [metabase-enterprise.data-apps.test-util :as data-apps.tu]
+   [metabase-enterprise.http-actions.test-util :as actions-rest.tu]
    [metabase.events.test-util :as events.tu]
    [metabase.lib-metric.dimension.jvm :as lib-metric.dimension.jvm]
    [metabase.lib.core :as lib]
@@ -509,6 +510,36 @@
                    (is (= (t2/with-call-count [call-count] (generate small) (call-count))
                           (t2/with-call-count [call-count] (generate large) (call-count))))))))))))))
 
+(deftest generate-schema-leaves-http-actions-out-test
+  (mt/with-premium-features #{:data-apps}
+    (actions-rest.tu/with-crm-service
+      (mt/with-temp [:model/Action {:keys [entity_id]} (-> (actions-rest.tu/request-discount-entity)
+                                                           (select-keys [:name :http_action])
+                                                           (assoc :type :http_action))]
+        (testing "the schema types no HTTP action, though a client names one by `action-ids`, which it ignores"
+          (let [[{:keys [contents]}] (mt/user-http-request :crowberto :get 200 "ee/apps/generate/schema"
+                                                           :action-ids entity_id)]
+            (is (not (str/includes? contents "httpActions")))
+            (is (not (str/includes? contents "requestDiscount")))))))))
+
+(deftest generate-services-test
+  (mt/with-premium-features #{:data-apps}
+    (actions-rest.tu/with-crm-service
+      (mt/with-temp [:model/HttpService _ (assoc actions-rest.tu/crm-service
+                                                 :entity_id "otherservicehttpact01"
+                                                 :name      "Other")]
+        (testing "a non-superuser can't generate the services file"
+          (mt/user-http-request :rasta :get 403 "ee/apps/generate/services"))
+        (let [[{:keys [path contents]} :as files] (mt/user-http-request :crowberto :get 200
+                                                                        "ee/apps/generate/services")]
+          (is (= 1 (count files)))
+          (is (= "metabase.services.ts" path))
+          (testing "the file names every service of the instance by its entity id"
+            (is (str/includes? contents (str "export const crm = {\n  entityId: \"" actions-rest.tu/crm-service-eid
+                                             "\"\n} as const;\n")))
+            (is (str/includes? contents (str "export const other = {\n  entityId: \"otherservicehttpact01\"\n"
+                                             "} as const;\n")))))))))
+
 (deftest generate-queries-test
   (mt/with-premium-features #{:data-apps}
     (data-apps.tu/with-published-tables! [(mt/id :venues)]
@@ -627,7 +658,10 @@
             (let [response (mt/user-http-request-full-response :crowberto :get 200 url options)]
               (is (str/includes? (:body response) "DEMOBUNDLE"))
               (is (= (security/embedded-data-app-content-security-policy ["https://api.example.com"])
-                     (get-in response [:headers policy-header])))))
+                     (get-in response [:headers policy-header])))
+              (testing "which the browser alone keeps, with the HTTP actions the viewer runs, none here"
+                (is (= "private, no-cache" (get-in response [:headers "Cache-Control"])))
+                (is (= "[]" (get-in response [:headers "X-Metabase-Data-App-Runnable-Actions"]))))))
           (testing "changing allowed hosts updates CSP header"
             (t2/update! :model/DataApp :id (:id app) {:allowed_hosts ["https://other.example.com"]})
             (let [response (mt/user-http-request-full-response :crowberto :get 200 url options)]
@@ -641,7 +675,9 @@
                             (assoc-in options [:request-options :headers "if-none-match"] etag))]
               (is (some? etag))
               (is (= etag (get-in response [:headers "ETag"])))
-              (is (empty? (:body response)))))
+              (is (empty? (:body response)))
+              (is (= "private, no-cache" (get-in response [:headers "Cache-Control"])))
+              (is (= "[]" (get-in response [:headers "X-Metabase-Data-App-Runnable-Actions"])))))
           (testing "authorization failures and missing apps do not return a CSP header"
             (doseq [[user path status] [[:rasta url 403]
                                         [:crowberto "ee/apps/missing/bundle" 404]]]

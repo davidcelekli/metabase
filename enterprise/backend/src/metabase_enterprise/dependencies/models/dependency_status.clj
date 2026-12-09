@@ -72,6 +72,12 @@
   [entity-ids :- [:sequential ms/NanoIdString]]
   (dependencies.db/mark-http-service-dependency-statuses-stale! entity-ids))
 
+(mu/defn mark-data-app-action-dependency-statuses-stale!
+  "Mark the DependencyStatuses of the DataApps whose allowed list holds one of the entity ids `action-entity-ids`
+  stale, in one UPDATE for each partition of them."
+  [action-entity-ids :- [:sequential ms/NanoIdString]]
+  (dependencies.db/mark-data-app-action-dependency-statuses-stale! action-entity-ids))
+
 (mu/defn delete-dependency-statuses!
   "Delete the DependencyStatuses of the entities `entity-type` `entity-ids`, returning the number deleted."
   [entity-type :- ::dependencies.schema/entity-type

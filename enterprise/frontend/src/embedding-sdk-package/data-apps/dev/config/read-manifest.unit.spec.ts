@@ -35,7 +35,9 @@ describe("readManifest", () => {
   it("returns an empty manifest for non-object yaml", () => {
     setup({ [YAML_PATH]: "just a string\n" });
 
-    expect(readManifest(APP_ROOT)?.manifest).toEqual({});
+    expect(readManifest(APP_ROOT)?.manifest).toEqual({
+      allowed_http_actions: [],
+    });
   });
 
   it("throws on unparseable yaml", () => {
@@ -74,6 +76,38 @@ describe("readManifest", () => {
         '"collection" must be an entity ID',
       );
     });
+  });
+
+  describe("allowed_http_actions", () => {
+    it("reads allowed_http_actions", () => {
+      setup({
+        [YAML_PATH]:
+          "allowed_http_actions:\n  - requestDiscount000001\n  - fileBugReport0000001\n",
+      });
+
+      expect(readManifest(APP_ROOT)?.manifest.allowed_http_actions).toEqual([
+        "requestDiscount000001",
+        "fileBugReport0000001",
+      ]);
+    });
+
+    it("reads a manifest without allowed_http_actions as none", () => {
+      setup({ [YAML_PATH]: "slug: sales\n" });
+
+      expect(readManifest(APP_ROOT)?.manifest.allowed_http_actions).toEqual([]);
+    });
+
+    it.each([
+      ["a string", "allowed_http_actions: requestDiscount000001\n"],
+      ["a list with a number", "allowed_http_actions:\n  - ok\n  - 42\n"],
+    ])(
+      "refuses allowed_http_actions that isn't a list of strings: %s",
+      (_desc, yaml) => {
+        setup({ [YAML_PATH]: yaml });
+
+        expect(() => readManifest(APP_ROOT)).toThrow(/"allowed_http_actions"/);
+      },
+    );
   });
 
   describe("allowed_hosts", () => {

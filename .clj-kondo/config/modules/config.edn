@@ -4321,7 +4321,8 @@
            system
            util
            util.graph
-           enterprise/dependencies}
+           enterprise/dependencies
+           enterprise/http-request}
    :model-imports #{:model/Action
                     :model/Card
                     :model/Collection
@@ -4335,7 +4336,7 @@
                     :model/Table
                     :model/TableUserSettings
                     :model/User}
-   :model-exports #{:model/DataApp}}
+   :model-exports #{:model/DataApp :model/DataAppAllowedHttpAction}}
 
   enterprise/data-studio
   {:team "Data Apps"
@@ -4499,6 +4500,7 @@
                     :model/Collection
                     :model/Dashboard
                     :model/DataApp
+                    :model/DataAppAllowedHttpAction
                     :model/Database
                     :model/Dimension
                     :model/Document
@@ -4565,6 +4567,7 @@
    :uses #{actions
            analytics
            api
+           api-scope
            data-apps
            global-system
            lib.schema

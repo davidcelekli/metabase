@@ -57,13 +57,19 @@ export const resolveDataAppVirtualId = (id: string): string | undefined =>
 export interface DataAppVirtualConfig {
   appSlug: string;
   allowedHosts: string[];
+  allowedHttpActions: string[];
   /** `DATA_APP_MB_URL`, for display: the page reaches the instance only through the dev server's relay. */
   instanceUrl: string | null;
 }
 
 export const loadDataAppVirtualModule = (
   id: string,
-  { appSlug, allowedHosts, instanceUrl }: DataAppVirtualConfig,
+  {
+    appSlug,
+    allowedHosts,
+    allowedHttpActions,
+    instanceUrl,
+  }: DataAppVirtualConfig,
 ): string | undefined => {
   if (id === RESOLVED_PREFIX + DATA_APP_DEV_ENTRY_VIRTUAL_ID) {
     return fs.readFileSync(DEV_ENTRY_SOURCE_PATH, "utf8");
@@ -72,6 +78,7 @@ export const loadDataAppVirtualModule = (
   if (id === RESOLVED_PREFIX + DATA_APP_DEV_CONFIG_VIRTUAL_ID) {
     return [
       `export const allowedHosts = ${JSON.stringify(allowedHosts)};`,
+      `export const allowedHttpActions = ${JSON.stringify(allowedHttpActions)};`,
       `export const appSlug = ${JSON.stringify(appSlug)};`,
       `export const instanceUrl = ${JSON.stringify(instanceUrl)};`,
       `export const bundleUrl = ${JSON.stringify(DATA_APP_BUNDLE_URL)};`,

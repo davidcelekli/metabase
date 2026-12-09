@@ -552,6 +552,13 @@
   [objects :- [:sequential :string]]
   (mdb/select-batched-set #(t2/select-fn-set :group_id :model/Permissions {:where [:in :object %]}) objects))
 
+(mu/defn object-group-pairs :- [:set [:tuple ms/PositiveInt :string]]
+  "The `[group-id object]` pairs of the Permissions rows for one of `objects`."
+  [objects :- [:sequential :string]]
+  (into #{}
+        (map (juxt :group_id :object))
+        (mdb/select-batched #(t2/select [:model/Permissions :group_id :object] {:where [:in :object %]}) objects)))
+
 (mu/defn held-permission-pairs
   "The `[group-id object]` pairs of the Permissions rows of the groups with `group-ids` for one of `objects`."
   [group-ids :- [:sequential ms/PositiveInt]

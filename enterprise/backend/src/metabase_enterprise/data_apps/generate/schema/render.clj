@@ -4,7 +4,7 @@
   This is the pure policy stage of the schema pipeline: it decides which
   schema keys become runtime data, which become `/* metadata */` blocks, how
   metric dimensions compact into `pickFields(...)` calls, and which name each
-  table and metric is exported under. The output is the
+  table, metric and service is exported under. The output is the
   tagged-vector AST described in [[metabase-enterprise.data-apps.generate.schema.javascript]];
   [[schema->ast]] produces it, and the public
   [[metabase-enterprise.data-apps.generate.schema/render-typescript]] composes it with the
@@ -163,7 +163,7 @@
   (array-map :tables  :table
              :metrics :metric))
 
-;; The module's own declarations, which no table or metric may shadow.
+;; The module's own declarations, which no entity may shadow.
 (def ^:private module-identifiers
   #{"pickFields" "schema"})
 
@@ -178,12 +178,13 @@
   (str (name kind) (u/capitalize-first-char (str/replace entity-key non-identifier-chars "")) "_" id))
 
 (defn- export-names
-  "Returns `{kind {entity-key export-name}}` for the tables and metrics of `schema`. An entity is exported under its key
-  when the key is an identifier that isn't reserved and that neither the module nor a table already declares. Every
-  other entity is exported under its [[fallback-export-name]], which holds its id, so that adding or removing another
-  entity never moves a name to a different one."
-  [schema]
-  (let [entities (for [[section-key kind]        section-kinds
+  "Returns `{kind {entity-key export-name}}` for the entities of every section of `schema` that `kinds`, the kind of the
+  entities of each section key, in declaration order, names. An entity is exported under its key when the key is an
+  identifier that isn't reserved and that neither the module nor an entity of an earlier section already declares.
+  Every other entity is exported under its [[fallback-export-name]], which holds its id, so that adding or removing
+  another entity never moves a name to a different one."
+  [kinds schema]
+  (let [entities (for [[section-key kind]        kinds
                        [entity-key {:keys [id]}] (get schema section-key)]
                    [kind entity-key id])
         take-one (fn [{:keys [taken] :as acc} [kind entity-key] candidates]
@@ -397,7 +398,7 @@
   Each table and metric becomes its own exported `const`, so an app's bundle can leave out the ones it doesn't import.
   The exported `schema` const holds them under their keys, with the remaining schema metadata."
   [schema]
-  (let [export-names    (export-names schema)
+  (let [export-names    (export-names section-kinds schema)
         schema          (compact-metric-dimensions schema (:table export-names))
         present-keys    (filter #(contains? schema %) (keys section-kinds))
         schema-metadata (apply dissoc schema (keys section-kinds))
@@ -420,3 +421,13 @@
               (cond-> {:export true} metadata (assoc :metadata metadata))
               (entity->node entity kind)])
            [[:const "schema" {:export true} (into [:obj] schema-entries)]]))))
+
+(defn services->ast
+  "Converts `services`, service entities by their keys, into a TypeScript module AST: each service an exported `const`
+  of its entity id, in the order of their export names."
+  [services]
+  (let [export-names (:service (export-names {:services :service} {:services services}))]
+    (into [:module]
+          (for [[service-key export-name] (sort-by val export-names)]
+            [:const export-name {:export true}
+             [:obj ["entityId" [:lit (get-in services [service-key :entityId])]]]]))))

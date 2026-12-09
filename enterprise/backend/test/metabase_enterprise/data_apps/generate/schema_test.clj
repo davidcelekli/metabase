@@ -148,3 +148,20 @@
                                                           (table 2 "2024" ["total"])]}
                                                 {:tables [(table 2 "2024" ["total"])]})]
         (is (= before after))))))
+
+(deftest services-file-test
+  (testing "each service is an export of its entity id, named as the file of its YAML is, in the order of the names"
+    (is (= (str "export const github = {\n  entityId: \"VUzxi6MLcA1ZH8b6GLL8N\"\n} as const;\n\n"
+                "export const slack = {\n  entityId: \"IV7OKnQHmFV6Q2_ugBPA_\"\n} as const;\n\n"
+                "export const slack_incoming_webhook = {\n  entityId: \"SlackWebhookService01\"\n} as const;\n")
+           (generate.schema/services-file [{:id 3 :name "Slack incoming webhook" :entity_id "SlackWebhookService01"}
+                                           {:id 2 :name "Slack" :entity_id "IV7OKnQHmFV6Q2_ugBPA_"}
+                                           {:id 1 :name "GitHub" :entity_id "VUzxi6MLcA1ZH8b6GLL8N"}])))))
+
+(deftest services-file-export-names-test
+  (let [ts (generate.schema/services-file [{:id 4 :name "schema" :entity_id "SchemaServiceEntity1"}
+                                           {:id 5 :name "2fa" :entity_id "TwoFactorServiceEnt1"}
+                                           {:id 6 :name "default" :entity_id "DefaultServiceEntit1"}])]
+    (testing "a service whose name can't be an export, or is the schema's, is exported under its fallback name"
+      (is (= ["service2fa_5" "serviceDefault_6" "serviceSchema_4"]
+             (map second (re-seq #"(?m)^export const (\S+) = \{$" ts)))))))

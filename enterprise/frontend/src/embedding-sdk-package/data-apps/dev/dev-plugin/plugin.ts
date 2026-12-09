@@ -2,6 +2,10 @@ import path from "node:path";
 
 import { type Plugin, loadEnv } from "vite";
 
+import {
+  findDefinitionFiles,
+  getDefinitionDirectories,
+} from "../config/definition-files";
 import { dropInstanceOrigin } from "../config/dev-instance-relay";
 import { validateDataAppManifest } from "../config/validate-manifest";
 import { DATA_APP_REBUILT_EVENT } from "../constants/bundle";
@@ -30,6 +34,8 @@ const isBundledFile = (root: string, file: string) => {
 export function dataAppSandboxDevPlugin(
   appSlug: string,
   allowedHosts: string[],
+  allowedHttpActions: string[],
+  repoRoot: string,
 ): Plugin {
   const diagnostics = new DiagnosticsStore();
   let instanceUrl: string | null = null;
@@ -49,6 +55,7 @@ export function dataAppSandboxDevPlugin(
       loadDataAppVirtualModule(id, {
         appSlug,
         allowedHosts: dropInstanceOrigin(allowedHosts, instanceUrl),
+        allowedHttpActions,
         instanceUrl,
       }),
 
@@ -78,7 +85,11 @@ export function dataAppSandboxDevPlugin(
         }),
       );
 
-      server.watcher.on("all", async (_event, file) => {
+      // Served through `server.fs.allow`, which the config lists once per start.
+      const definitionFiles = await findDefinitionFiles(repoRoot);
+      server.watcher.add(getDefinitionDirectories(repoRoot));
+
+      server.watcher.on("all", async (event, file) => {
         if (path.basename(file) === DATA_APP_MANIFEST_FILE_NAME) {
           server.ws.send({
             type: "custom",
@@ -88,7 +99,22 @@ export function dataAppSandboxDevPlugin(
           return;
         }
 
-        if (isBundledFile(root, file) && (await bundle.rebuild())) {
+        const isDefinitionFile = definitionFiles.includes(file);
+        if (
+          event === "add" &&
+          !isDefinitionFile &&
+          !isBundledFile(root, file) &&
+          (await findDefinitionFiles(repoRoot)).includes(file)
+        ) {
+          await server.restart();
+
+          return;
+        }
+
+        if (
+          (isDefinitionFile || isBundledFile(root, file)) &&
+          (await bundle.rebuild())
+        ) {
           server.ws.send({ type: "custom", event: DATA_APP_REBUILT_EVENT });
         }
       });

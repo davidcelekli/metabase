@@ -14,6 +14,7 @@ import {
   dataAppOutDir,
 } from "./config/build-config";
 import { getDataAppDefine } from "./config/define";
+import { findDefinitionFiles } from "./config/definition-files";
 import { buildDevCsp } from "./config/dev-connect-src";
 import {
   buildDevInstanceRelay,
@@ -27,22 +28,30 @@ import { dataAppSandboxDevPlugin } from "./dev-plugin/plugin";
 
 function dataAppVitePlugin(): PluginOption[] {
   const appRoot = process.cwd();
+  // The repository's root, which holds the definitions the app imports.
   const envDir = findEnvRoot(appRoot);
 
   const appSlug = path.basename(appRoot);
-  const allowedHosts = readManifest(appRoot)?.manifest.allowed_hosts ?? [];
+  const manifest = readManifest(appRoot)?.manifest;
+  const allowedHosts = manifest?.allowed_hosts ?? [];
+  const allowedHttpActions = manifest?.allowed_http_actions ?? [];
 
   return [
     react(),
     ...dataAppBuildPlugins(),
-    dataAppSandboxDevPlugin(appSlug, allowedHosts),
+    dataAppSandboxDevPlugin(appSlug, allowedHosts, allowedHttpActions, envDir),
     {
       name: "metabase-data-app",
       // Merged over the user's config, so these win — the bundle Metabase loads
       // always matches what dev runs.
-      config: (config: UserConfig, env: ConfigEnv): UserConfig => {
+      config: async (
+        config: UserConfig,
+        env: ConfigEnv,
+      ): Promise<UserConfig> => {
         const vars = loadEnv(env.mode, envDir, "");
         const instanceUrl = vars[DATA_APP_MB_URL_ENV];
+        // Vite allows a single file, so new files need a restart, which the dev plugin does.
+        const definitionFiles = await findDefinitionFiles(envDir);
 
         return {
           define: getDataAppDefine(env.mode),
@@ -57,6 +66,7 @@ function dataAppVitePlugin(): PluginOption[] {
           },
           server: {
             host: "localhost",
+            fs: { allow: [appRoot, ...definitionFiles] },
             headers: {
               "Content-Security-Policy": buildDevCsp(
                 dropInstanceOrigin(allowedHosts, instanceUrl),

@@ -2,6 +2,8 @@
   (:require
    [clojure.test :refer :all]
    [metabase-enterprise.data-apps.db :as data-apps.db]
+   [metabase-enterprise.data-apps.models.data-app-allowed-http-action :as allowed-http-action]
+   [metabase.actions.core :as actions]
    [metabase.permissions.core :as perms]
    [metabase.test :as mt]
    [toucan2.core :as t2]))
@@ -22,3 +24,22 @@
       (is (= (rows (data-apps.db/permissions-for-warnings group-ids [(mt/id)] table-ids))
              (rows (mt/with-partition-size 2
                      (data-apps.db/permissions-for-warnings group-ids [(mt/id)] table-ids))))))))
+
+(deftest allowed-http-action-reads-over-partitions-test
+  (mt/with-temp [:model/DataApp {app-1 :id}           {}
+                 :model/DataApp {app-2 :id}           {}
+                 :model/DataApp {app-3 :id}           {}
+                 :model/Action  {http :entity_id}     {:type :http_action :name "partitionedA"}
+                 :model/Action  {http-2 :entity_id}   {:type :http_action :name "partitionedB"}
+                 :model/Action  {implicit :entity_id} {:type :implicit}
+                 :model/Action  {archived :entity_id} {:type :http_action :name "partitionedC" :archived true}]
+    (allowed-http-action/create-data-app-allowed-http-actions! (for [app-id [app-1 app-2 app-3], id [http http-2]]
+                                                                 {:data_app_id app-id :action_entity_id id}))
+    (let [reads {:rows #(set (map (juxt :data_app_id :action_entity_id)
+                                  (data-apps.db/allowed-http-actions-by-data-app-ids [app-1 app-2 app-3])))
+                 :live #(into #{} (map :entity_id)
+                              (actions/unarchived-http-actions [http implicit http-2 archived "unknownAction00000001"]))}]
+      (is (= #{http http-2} ((:live reads))))
+      (doseq [[k read] reads]
+        (testing k
+          (is (= (read) (mt/with-partition-size 2 (read)))))))))

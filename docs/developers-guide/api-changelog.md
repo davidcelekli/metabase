@@ -54,10 +54,15 @@ summary: Breaking changes to the Metabase API, listed by release.
   - `GET /api/action` leaves HTTP actions out, unless `type` names an HTTP type, or `include-http=true` asks for
     them with the other actions. Without the Data Apps premium feature, the HTTP actions it lists have no definition.
     Only superusers read HTTP actions, there, with `GET /api/action/:id`, and among the items of
-    `GET /api/collection/:id/items` for a `data-actions` collection or its root. A data app never reads them: `GET /api/action/:id` answers `403`.
-  - `POST /api/action/:id/execute` runs an HTTP action only for a data app allowed to run it, and answers `403` with
-    the `error-code` `not-allowed` otherwise. Success is a `200` whose body holds only the result fields the action
-    declares. An error's body is `{message, error-code, upstream-status?, errors?}`. The codes are
+    `GET /api/collection/:id/items` for a `data-actions` collection or its root. A data app never reads them:
+    `GET /api/action/:id` answers `403`.
+  - `POST /api/action/:id/execute` runs an HTTP action only for a data app that lists it in its `allowed_http_actions`,
+    called by a user who can open the app and one of whose groups can read the action's `data-actions` collection,
+    or its root for an action at the root, or for a data app's dev preview that a superuser's API key authenticates
+    and that names the action by its entity id, with no list. It answers `403` with the `error-code` `no-access`
+    to a user whose groups can't read that collection, and `403` with `not-allowed` otherwise. Success is a `200` whose body holds only the result fields the action declares. An error's body is
+    `{message, error-code, upstream-status?, errors?}`. The codes are `action-missing` (`404`) for an action the app
+    lists, or the dev preview names, that is archived, no longer exists or has no HTTP type,
     `invalid-parameters` (`400`, with `errors` by parameter), `not-configured` and `host-not-allowed` (`400`),
     `upstream-rejected` (`400`), `upstream-unavailable`, `upstream-response-too-large` and
     `upstream-invalid-response` (`502`), `upstream-timeout` (`504`), and `too-many-requests` (`429`, with
@@ -108,6 +113,33 @@ summary: Breaking changes to the Metabase API, listed by release.
     service depends on each secret and env value stored under it, used or not. For a node of one of these types,
     `GET /api/ee/dependencies/graph` and `GET /api/ee/dependencies/graph/dependents` bring the dependencies of the HTTP
     actions and services up to date first, so they count a write of a service, secret or env value at once.
+  - The data apps of `GET /api/ee/apps`, `GET /api/ee/apps/:slug` and `PUT /api/ee/apps/:slug` have
+    `allowed_http_actions` for superusers: the entity ids of the HTTP actions the app may call, sorted. The new
+    `PUT /api/ee/apps/:slug/allowed-http-actions` takes `{entity_ids}` and replaces the list, for superusers only, and
+    answers with the app. An id the list doesn't hold yet must name an HTTP action that isn't archived, or the answer
+    is `400`; ids it already holds are kept as they are. It answers `403` under read-only remote sync and to a
+    request from a data app.
+  - The new `GET /api/ee/apps/generate/services` answers, for superusers only, `[{path, contents}]` with the one file
+    `metabase.services.ts`, for the `services/` directory of a synced repository, from which the definitions of HTTP
+    actions name their services: an exported `{entityId}` for each service of the instance, named after the service's
+    name slugified as its YAML file is, or, where that can't be an export name, after its id.
+  - The new `POST /api/ee/http-action/run` runs the HTTP action that `definition` defines, as
+    `POST /api/ee/http-action/generate` takes and checks it, with `parameters`, and saves nothing: a data app's dev
+    preview runs the actions its code defines before they are on the instance. It answers what
+    `POST /api/action/:id/execute` answers for the action once imported: the same status, body and errors. Only a dev
+    preview that a superuser's API key authenticates may call it; any other request is answered `403` with the
+    `error-code` `not-allowed`. Without the data apps feature it answers `402`.
+  - `GET /api/ee/apps/:slug/bundle` answers with the header `X-Metabase-Data-App-Runnable-Actions`, a JSON array
+    of the entity ids of the HTTP actions in the app's `allowed_http_actions` that the user can run, sorted, and
+    `Cache-Control: private, no-cache`, on a `200` and on a `304` alike. A data app whose `allowed_http_actions` names
+    an action that doesn't exist, is archived, or isn't an HTTP action still opens, and that id is in no user's list.
+    The data apps of `GET /api/ee/apps`, `GET /api/ee/apps/:slug` and `PUT /api/ee/apps/:slug` have
+    `missing_actions` for superusers, those of the entity ids in `allowed_http_actions` that name no live HTTP action,
+    sorted.
+  - Each group of `GET /api/ee/apps/:slug/group-permission-warnings` has `missing_actions` next to
+    `missing_tables`: the live HTTP actions the app lists that neither the group nor All Users (All tenant users for
+    a tenant group) can run, each `{id, entity_id, name, type, collection, other_action_count}`. A group with
+    missing actions and no missing tables is now listed.
 
 ## Metabase 0.66.0
 

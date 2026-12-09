@@ -99,6 +99,7 @@
  [metabase.permissions.models.permissions
   namespace-clause
   collection-read-access-group-ids
+  collections-read-access-group-ids
   current-user-has-application-permissions?
   grant-application-permissions!
   grant-collection-read-permissions!

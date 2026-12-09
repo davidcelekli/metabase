@@ -1,8 +1,11 @@
 (ns metabase-enterprise.data-apps.group-access
   (:require
+   [metabase-enterprise.data-apps.checks :as data-apps.checks]
    [metabase-enterprise.data-apps.db :as data-apps.db]
    [metabase-enterprise.dependencies.models.dependency :as models.dependency]
+   [metabase.actions.core :as actions]
    [metabase.api.common :as api]
+   [metabase.collections.core :as collections]
    [metabase.graph.core :as graph]
    [metabase.permissions.core :as perms]
    [metabase.premium-features.core :as premium-features]
@@ -107,25 +110,46 @@
                      :table)]
     (vec (into (set table) outputs))))
 
+(defn- action-warning
+  "The entry of `action`, its `:collection` hydrated, in a group's `:missing_actions`, where `counts` holds the number
+  of unarchived actions without a model in each Collection."
+  [{:keys [collection collection_id] action-type :type :as action} counts]
+  {:id                 (:id action)
+   :entity_id          (:entity_id action)
+   :name               (:name action)
+   :type               (name action-type)
+   :collection         (some-> collection (select-keys [:id :name]))
+   :other_action_count (max 0 (dec (get counts collection_id 1)))})
+
 (defn permission-warnings
-  "Missing table access for the groups with access to `app`, including access inherited from the matching tenancy."
+  "The tables and the HTTP actions of `app` that the groups with access to it can't read, including access inherited
+  from the matching tenancy: All Users for an internal group, All tenant users for a tenant group. Only the groups
+  missing one of them are listed."
   [{collection-id :resource_collection_id :as app}]
-  (let [assigned-ids (sort (access-group-ids app))
-        table-ids    (when (seq assigned-ids)
-                       (resource-table-ids collection-id))]
-    (if (seq table-ids)
-      (let [tables         (table-details table-ids)
+  (let [assigned-ids (sort (access-group-ids app))]
+    (if (empty? assigned-ids)
+      []
+      (let [table-ids      (resource-table-ids collection-id)
+            tables         (when (seq table-ids) (table-details table-ids))
             tenant-flags   (perms/group-tenant-flags (set assigned-ids))
             all-users-id   (:id (perms/all-users-group))
             all-tenants-id (:id (perms/all-external-users-group))
-            access         (group-table-access (into (set assigned-ids) [all-users-id all-tenants-id]) tables)]
+            access         (group-table-access (into (set assigned-ids) [all-users-id all-tenants-id]) tables)
+            actions        (sort-by :name (t2/hydrate (data-apps.checks/listed-http-actions app) :collection))
+            collection-ids (mapv :collection_id actions)
+            readers        (when (seq actions)
+                             (perms/collections-read-access-group-ids collection-ids
+                                                                      {:namespace collections/data-actions-ns}))
+            counts         (when (seq actions) (actions/action-counts-by-collection collection-ids))]
         (into []
               (keep (fn [group-id]
-                      (let [inherited-id (if (get tenant-flags group-id) all-tenants-id all-users-id)
-                            missing      (filterv #(not (or (group-has-table-access? access group-id %)
-                                                            (group-has-table-access? access inherited-id %)))
-                                                  tables)]
-                        (when (seq missing)
-                          {:group_id group-id :missing_tables missing}))))
-              assigned-ids))
-      [])))
+                      (let [inherited-id    (if (get tenant-flags group-id) all-tenants-id all-users-id)
+                            readable?       #(let [reader-ids (get readers (:collection_id %) #{})]
+                                               (or (contains? reader-ids group-id) (contains? reader-ids inherited-id)))
+                            missing-tables  (filterv #(not (or (group-has-table-access? access group-id %)
+                                                               (group-has-table-access? access inherited-id %)))
+                                                     tables)
+                            missing-actions (into [] (comp (remove readable?) (map #(action-warning % counts))) actions)]
+                        (when (or (seq missing-tables) (seq missing-actions))
+                          {:group_id group-id :missing_tables missing-tables :missing_actions missing-actions}))))
+              assigned-ids)))))
