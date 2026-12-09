@@ -345,7 +345,7 @@
 (deftest dependency-edges-test
   (mt/with-premium-features #{:data-apps :dependencies}
     (ts/with-random-dump-dir [dump-dir "allowed-http-actions-edges-"]
-      (mt/with-model-cleanup [:model/Action]
+      (mt/with-model-cleanup [:model/Action :model/HttpRequestSecret :model/HttpRequestVariable]
         (mt/with-temp [:model/Collection {coll-id :id}        {:namespace :data-apps}
                        :model/DataApp    {app-id :id :as app} {:slug "orders" :resource_collection_id coll-id}]
           (let [action       (atom (actions-rest.tu/load-request-discount!))

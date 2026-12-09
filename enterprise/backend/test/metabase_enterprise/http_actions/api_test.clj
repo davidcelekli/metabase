@@ -211,15 +211,15 @@
                                                                :id id)))))
 
 (defmacro ^:private with-crm-values
-  "Run `body` with the CRM service's secret and env value set."
+  "Run `body` with the CRM service's secret and variable set."
   [& body]
-  `(mt/with-temp [:model/HttpRequestSecret _# {:service_entity_id actions-rest.tu/crm-service-eid
-                                               :name              "crm_api_token"
-                                               :value             "t"
-                                               :allowed_hosts     ["https://crm.example"]}
-                  :model/HttpRequestEnv    _# {:service_entity_id actions-rest.tu/crm-service-eid
-                                               :name              "crm_base_url"
-                                               :value             "https://crm.example"}]
+  `(mt/with-temp [:model/HttpRequestSecret   _# {:service_entity_id actions-rest.tu/crm-service-eid
+                                                 :name              "crm_api_token"
+                                                 :value             "t"
+                                                 :allowed_hosts     ["https://crm.example"]}
+                  :model/HttpRequestVariable _# {:service_entity_id actions-rest.tu/crm-service-eid
+                                                 :name              "crm_base_url"
+                                                 :value             "https://crm.example"}]
      ~@body))
 
 (deftest generate-test
@@ -248,7 +248,7 @@
 (deftest generate-status-test
   (mt/with-premium-features #{:data-apps}
     (let [definition (actions-rest.tu/request-discount-definition)]
-      (testing "a definition whose service's secret and env value have no value on the instance needs setup, each named"
+      (testing "a definition whose service's secret and variable have no value on the instance needs setup, each named"
         (is (=? {:status {:status "needs-setup" :reasons [#".*crm_api_token.*" #".*crm_base_url.*"]}}
                 (generate 200 definition))))
       (with-crm-values
@@ -474,7 +474,7 @@
              (mt/user-http-request :crowberto :put 200 path {:dashcards [(dashcard implicit-id)] :tabs []}))))))))
 
 (deftest dependencies-test
-  (testing "an HTTP action depends on its service only, not on the secrets and env values it names"
+  (testing "an HTTP action depends on its service only, not on the secrets and variables it names"
     (actions-rest.tu/do-with-http-action!
      (actions-rest.tu/request-discount) actions-rest.tu/approved
      (fn [action _requests]

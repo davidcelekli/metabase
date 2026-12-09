@@ -36,8 +36,9 @@ summary: Breaking changes to the Metabase API, listed by release.
 - Actions have a new type, `http_action`, for HTTP actions, which send a request to a third-party service and which
   data apps run. Running and testing them needs the Data Apps premium feature; without it, those endpoints answer
   `402 Payment Required`.
-  - Every action that the `/api/action` endpoints return has the field `http_action`. It is `null` except on an HTTP
-    action, where it holds its definition: the entity id of the service it calls as `service`, its `parameters`, its
+  - Every action that the endpoints returning full actions return has the field `http_action`;
+    `GET /api/action/public` doesn't return it. It is `null` except on an HTTP action, where it holds its definition:
+    the entity id of the service it calls as `service`, its `parameters`, its
     `request` (`method`, the `path` after the service's URL, and maybe `headers`, `query`, `body` and
     `timeout_ms`) and maybe its `response`. The service's URL, headers, timeout, identity and response settings apply
     to the action; a header of the action replaces the service's of the same name, ignoring case. Only the service
@@ -59,22 +60,28 @@ summary: Breaking changes to the Metabase API, listed by release.
     `GET /api/action/:id` answers `403`. `GET /api/action/:id` returns an archived HTTP action, where it answers
     `404` for an archived action of any other type.
   - `GET /api/action` and `GET /api/action/:id` return each HTTP action with `status: {status, reasons}`. `status` is
-    `ok`, `needs-setup` when a secret or env value it uses has no value on its service (an env value with a
-    `default` counts as set) or it signs the user's identity and JWT SSO or the identity origins aren't set up, or
-    `broken` when its service is missing, or its definition was stored unchecked, by an import without the data apps
-    feature, and doesn't pass the checks. `reasons` say what is missing or wrong.
+    `ok`, `needs-setup` when a secret or variable it uses has no value on its service (a variable with a `default`
+    counts as set) or it signs the user's identity and JWT SSO isn't set up, or `broken` when its service is missing,
+    its row holds no definition, or its definition was stored unchecked, by an import without the data apps feature,
+    and doesn't pass the checks. `reasons` say what is missing or wrong. A call of a `broken` action answers `400`
+    with the `error-code` `not-configured`.
   - `POST /api/action/:id/execute` runs an HTTP action only for a data app that lists it in its `allowed_http_actions`,
     called by a user who can open the app and one of whose groups can read the action's `data-actions` collection,
     or its root for an action at the root, or for a data app's dev preview that a superuser's API key authenticates
     and that names the action by its entity id, with no list. It answers `403` with the `error-code` `no-access`
-    to a user whose groups can't read that collection, and `403` with `not-allowed` otherwise. Success is a `200` whose body holds only the result fields the action declares. An error's body is
-    `{message, error-code, upstream-status?, errors?}`. The codes are `action-missing` (`404`) for an action the app
-    lists, or the dev preview names, that is archived, no longer exists or has no HTTP type,
-    `invalid-parameters` (`400`, with `errors` by parameter), `not-configured` and `host-not-allowed` (`400`),
-    `upstream-rejected` (`400`), `upstream-unavailable`, `upstream-response-too-large` and
-    `upstream-invalid-response` (`502`), `upstream-timeout` (`504`), and `too-many-requests` (`429`, with
-    `Retry-After`). A `429` answers a user who runs HTTP actions more than 120 times a minute, or whose calls that
-    reach the third-party service, the ones not answered from a stored result, pass 60 a minute. It also answers a
+    to a user whose groups can't read that collection, and `403` with `not-allowed` otherwise. The header
+    `X-Metabase-Request-Id` is the call's idempotency key, which an action's request can send with
+    `{{request.id}}`: the server uses it, per user, only when it is a UUID, and makes a new id for any other value
+    and for a call without the header, as it does for a dev preview's call. Success is a `200` whose body holds only
+    the result fields the action declares. An error's body is `{message, error-code, upstream-status?, errors?}`.
+    The codes are `action-missing` (`404`) for an action the app lists, or the dev preview names, that is archived, no
+    longer exists or has no HTTP type, `invalid-parameters` (`400`, with `errors` by parameter), `not-configured` and
+    `host-not-allowed` (`400`), `upstream-rejected` (`400`), `upstream-unavailable`, `upstream-response-too-large`
+    and `upstream-invalid-response` (`502`), `upstream-timeout` (`504`), and `too-many-requests` (`429`, with
+    `Retry-After` of at least 1 second). A `429` answers a user who runs HTTP actions more than 120 times a minute, or
+    whose calls that reach the third-party service, the ones not answered from a stored result, pass 60 a minute,
+    each counted on each Metabase node on its own, so a refused caller can call again after each `Retry-After`
+    delay. It also answers a
     call that reached the service when the service answered `429`: then it has `upstream-status` and the service's
     `Retry-After`, at most 300 seconds, or 30 when it sent none. For that long, every call of the action, by any
     user, that the same Metabase node gets, a `POST /api/ee/http-action/run` of a definition with its entity id
@@ -139,25 +146,28 @@ summary: Breaking changes to the Metabase API, listed by release.
   - The new `/api/ee/http-service` endpoints read, for superusers only, the services that HTTP actions call: `GET`
     lists them and `GET /:id` reads one. Nobody writes a service through the API: a remote-sync import writes the
     custom ones, and Metabase ships the built-in ones. A service has `name`, `description`, `request` (`url`, and maybe
-    `headers`, `timeout_ms` and `sign_identity`), `response`, and the details of its secrets and env values as `secrets`
-    and `env`. Responses add `action_count`, `status`, `status_reasons` and `can_write`, which is always `false`.
-    `status` is `needs-setup` while a secret or env value that the service or its actions use has no value and no
-    default, or while the service sends the user's identity and this instance can't sign it (no JWT SSO, no JWT SSO
-    secret, or no origin allowed to receive it), and `ok` otherwise. `status_reasons` says why, in that order, and is
-    empty for `ok`.
-  - The new `/api/ee/http-service/:id/secret` and `/api/ee/http-service/:id/env` endpoints manage, for superusers
-    only, the secrets and env values of a service: `GET` lists them, `GET /:secret-id` (`/:env-id`) reads one,
-    `POST` creates one, `PUT` changes one and `DELETE` deletes one. Each has the `service_entity_id` of its service,
-    and its name is unique within it, ignoring case. A secret's `value` is never returned. Its `allowed_hosts`,
-    origins such as `https://api.example.com`, are where it may be sent, and a `PUT` that changes them needs the
-    `value` again. Each item has `set: true` and `actions`, the `{id, name}` of each unarchived action that uses its
-    name, and a list ends with `{name, set: false}` for each name that the service lists or uses, or its actions use,
-    and no item has. A read-only remote sync doesn't stop these writes. Services, secrets and env values are nodes of the
-    dependency graph: the `/api/ee/dependencies` endpoints take and return the entity types `http-action-service`,
-    `http-action-secret` and `http-action-env`, for superusers only. An HTTP action depends on its service only, and a
-    service depends on each secret and env value stored under it, used or not. For a node of one of these types,
-    `GET /api/ee/dependencies/graph` and `GET /api/ee/dependencies/graph/dependents` bring the dependencies of the HTTP
-    actions and services up to date first, so they count a write of a service, secret or env value at once.
+    `headers`, `timeout_ms` and `sign_identity`), `response`, and the details of its secrets and variables as `secrets`
+    and `variables`. Responses add `action_count`, `status`, `status_reasons` and `can_write`, which is always
+    `false`. `status` is `needs-setup` while a secret or variable that the service or its actions use has no value
+    and no default, or while the service sends the user's identity and this instance can't sign it (no JWT SSO, or no
+    JWT SSO secret), and `ok` otherwise. `status_reasons` says why, in that order, and is empty for `ok`.
+  - The new `/api/ee/http-service/:id/secret` and `/api/ee/http-service/:id/variable` endpoints manage, for
+    superusers only, the secrets and variables of a service: `GET` lists them, `GET /:secret-id` (`/:variable-id`)
+    reads one, `POST` creates one, `PUT` changes one and `DELETE` deletes one. Each has the `service_entity_id` of
+    its service, and its name is unique within it, ignoring case. A secret's `value` is never returned. Its
+    `allowed_hosts`, origins such as `https://api.example.com`, are where it may be sent, and a `PUT` that changes
+    them needs the `value` again. The instance keeps an item without a value for each name that the service lists or
+    uses, or its actions use, and deletes it once nothing uses it. Each item has `set`, false for one without a value,
+    whose `value` is `null`, and `actions`, the `{id, name}` of each unarchived action that uses its name. A `POST`
+    of the name of an item without a value sets it, keeping its id, a `PUT` of a variable with a `null` `value`
+    unsets it, and deleting an item whose name is used leaves one without a value. A list ends with
+    `{name, set: false}` for each used name that differs only in case from an item's. A read-only remote sync doesn't
+    stop these writes. Services, secrets and variables are nodes of the dependency graph: the `/api/ee/dependencies`
+    endpoints take and return the entity types `http-action-service`, `http-action-secret` and
+    `http-action-variable`, for superusers only. An HTTP action depends on its service only, and a service depends on
+    each secret and variable stored under it, used or not. For a node of one of these types,
+    `GET /api/ee/dependencies/graph` and `GET /api/ee/dependencies/graph/dependents` bring the dependencies of the
+    HTTP actions and services up to date first, so they count a write of a service, secret or variable at once.
   - The data apps of `GET /api/ee/apps`, `GET /api/ee/apps/:slug` and `PUT /api/ee/apps/:slug` have
     `allowed_http_actions` for superusers: the entity ids of the HTTP actions the app may call, sorted. The new
     `PUT /api/ee/apps/:slug/allowed-http-actions` takes `{entity_ids}` and replaces the list, for superusers only, and
@@ -186,6 +196,17 @@ summary: Breaking changes to the Metabase API, listed by release.
     `missing_tables`: the live HTTP actions the app lists that neither the group nor All Users (All tenant users for
     a tenant group) can run, each `{id, entity_id, name, type, collection, other_action_count}`. A group with
     missing actions and no missing tables is now listed.
+
+- `POST /api/action/:id/execute`, `POST /api/action/execute` and
+  `POST /api/dashboard/:dashboard-id/dashcard/:dashcard-id/execute` answer a parameter value that is an object, or a
+  list that holds a list or an object, with `400`, the `error-code` `invalid-parameters` and `errors` by parameter,
+  for every action type, and don't run the action. `POST /api/public/action/:uuid/execute` and
+  `POST /api/public/dashboard/:uuid/dashcard/:dashcard-id/execute` answer such a value with `400`. Before, these
+  endpoints dropped the value and ran the action without it.
+
+- A `429` from `POST /api/frontend-errors`, `POST /api/analytics-proxy`, `POST /api/metaplow-proxy/send`,
+  `POST /oauth/register` or `POST /oauth/authorize/decision` has a `Retry-After` of at least `1`. It answered `0`
+  in the last half second of a wait.
 
 ## Metabase 0.66.0
 

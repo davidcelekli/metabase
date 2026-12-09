@@ -18,8 +18,8 @@ import { PLUGIN_DATA_APPS, PLUGIN_DEPENDENCIES } from "metabase/plugins";
 import { Outlet, Route } from "metabase/router";
 import type {
   Collection,
-  HttpRequestEnv,
   HttpRequestSecret,
+  HttpRequestVariable,
   HttpService,
 } from "metabase-types/api";
 import { createMockCollection, createMockUser } from "metabase-types/api/mocks";
@@ -31,7 +31,7 @@ export type SetupHttpActionPageOpts = {
   /** The services; the secrets and variables are those of the service with id 1. */
   services: HttpService[];
   secrets?: HttpRequestSecret[];
-  envs?: HttpRequestEnv[];
+  variables?: HttpRequestVariable[];
   /** Turns the dependencies plugin on, with the stub of [[setupDependencyGraphStub]] as the graph. */
   hasDependencies?: boolean;
   /** The Data actions folders the actions are in, besides the root. */
@@ -66,7 +66,7 @@ export function setupHttpActionPage({
   initialRoute,
   services,
   secrets = [],
-  envs = [],
+  variables = [],
   hasDependencies = false,
   collections = [],
 }: SetupHttpActionPageOpts) {
@@ -76,7 +76,7 @@ export function setupHttpActionPage({
   });
   setupHttpServicesEndpoints(services);
   setupHttpRequestItemsEndpoints(1, "secret", secrets);
-  setupHttpRequestItemsEndpoints(1, "env", envs);
+  setupHttpRequestItemsEndpoints(1, "variable", variables);
   const state = createMockState({
     currentUser: createMockUser({ is_superuser: true }),
   });

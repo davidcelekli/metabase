@@ -185,7 +185,7 @@
   export gives it in its folder, and its `contents`, those an export writes once a pull reads it, so remote sync finds
   it unchanged. Its `collection_id` is kept as written, whether this instance has that folder or not. It is checked as
   a save checks it. Its `status` says whether it could run on this instance once imported: `needs-setup` names the
-  secrets and env values it uses that have no value here. Nothing is saved. Superusers only."
+  secrets and variables it uses that have no value here. Nothing is saved. Superusers only."
   [_route-params
    _query-params
    {:keys [definition]} :- [:map {:closed true}

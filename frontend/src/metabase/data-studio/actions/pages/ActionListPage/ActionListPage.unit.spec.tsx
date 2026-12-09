@@ -175,12 +175,12 @@ describe("ActionListPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows the Actions, Services and Identity tabs with the feature", async () => {
+  it("shows the Actions and Services tabs with the feature", async () => {
     setup({ hasDataAppsFeature: true });
 
     expect(
       (await screen.findAllByRole("tab")).map((tab) => tab.textContent),
-    ).toEqual(["Actions", "Services", "Identity"]);
+    ).toEqual(["Actions", "Services"]);
     expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
       "aria-selected",
       "true",

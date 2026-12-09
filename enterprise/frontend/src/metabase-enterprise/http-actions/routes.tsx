@@ -13,9 +13,8 @@ type PageName =
   | "HttpServicePage"
   | "HttpRequestSecretPage"
   | "NewHttpRequestSecretPage"
-  | "HttpRequestEnvPage"
-  | "NewHttpRequestEnvPage"
-  | "HttpRequestIdentityPage";
+  | "HttpRequestVariablePage"
+  | "NewHttpRequestVariablePage";
 
 const page = (name: PageName) => () =>
   loadPages().then((pages) => ({ Component: pages[name] }));
@@ -43,15 +42,6 @@ export function LazyHttpActionPage(props: LazyHttpActionPageProps) {
   );
 }
 
-/** The routes under Data actions of the Identity tab; each needs an admin. */
-export function getDataActionRoutes(IsAdmin: ComponentType) {
-  return (
-    <Route element={<IsAdmin />}>
-      <Route path="identity" lazy={page("HttpRequestIdentityPage")} />
-    </Route>
-  );
-}
-
 /** The routes under `services`: the list, a service's page and its tabs, and its secrets and variables; each needs an admin. */
 export function getServiceRoutes(IsAdmin: ComponentType) {
   return (
@@ -68,11 +58,11 @@ export function getServiceRoutes(IsAdmin: ComponentType) {
       />
       <Route
         path=":serviceId/variables/new"
-        lazy={page("NewHttpRequestEnvPage")}
+        lazy={page("NewHttpRequestVariablePage")}
       />
       <Route
         path=":serviceId/variables/:id/:tab?"
-        lazy={page("HttpRequestEnvPage")}
+        lazy={page("HttpRequestVariablePage")}
       />
     </Route>
   );

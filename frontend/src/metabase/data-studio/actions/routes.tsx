@@ -62,7 +62,6 @@ export function getDataStudioActionRoutes(IsAdmin: ComponentType) {
         <Route index lazy={newActionPage} />
       </Route>
       <Route path="archived" lazy={archivedActionListPage} />
-      {PLUGIN_DATA_APPS.getDataActionRoutes(IsAdmin)}
       <Route path=":actionId" lazy={actionPage} />
       <Route path=":actionId/edit" lazy={actionQueryPage} />
       <Route path=":actionId/fields" lazy={actionFieldsPage} />

@@ -21,7 +21,7 @@
 (deftest remote-sync-change-list-test
   (remote-sync.tu/with-repository [url]
     (remote-sync.tu/with-remote-sync [url :read-write]
-      (mt/with-model-cleanup [:model/Action]
+      (mt/with-model-cleanup [:model/Action :model/HttpRequestSecret :model/HttpRequestVariable]
         (let [id (:id (actions-rest.tu/load-request-discount!))]
           (testing "a new HTTP action is a change"
             (is (=? [{:status "create"}]
@@ -40,7 +40,7 @@
 (deftest archived-not-synced-test
   (remote-sync.tu/with-repository [url]
     (remote-sync.tu/with-remote-sync [url :read-write]
-      (mt/with-model-cleanup [:model/Action]
+      (mt/with-model-cleanup [:model/Action :model/HttpRequestSecret :model/HttpRequestVariable]
         (let [id            (:id (actions-rest.tu/load-request-discount!))
               {v1 :version} (remote-sync.tu/push! url nil)]
           (testing "a push writes the HTTP action to its file"
@@ -58,7 +58,7 @@
 (deftest removed-file-pull-test
   (remote-sync.tu/with-repository [url]
     (remote-sync.tu/with-remote-sync [url :read-write]
-      (mt/with-model-cleanup [:model/Action]
+      (mt/with-model-cleanup [:model/Action :model/HttpRequestSecret :model/HttpRequestVariable]
         (let [id            (:id (actions-rest.tu/load-request-discount!))
               {v1 :version} (remote-sync.tu/push! url nil)]
           (remote-sync.tu/commit! url "main" {path nil})
@@ -69,7 +69,7 @@
 (deftest removed-service-file-pull-test
   (remote-sync.tu/with-repository [url]
     (remote-sync.tu/with-remote-sync [url :read-write]
-      (mt/with-model-cleanup [:model/Action]
+      (mt/with-model-cleanup [:model/Action :model/HttpRequestSecret :model/HttpRequestVariable]
         (let [id            (:id (actions-rest.tu/load-request-discount!))
               {v1 :version} (remote-sync.tu/push! url nil)
               service-path  (remote-sync.tu/entity-path! url "main" {:entity_id actions-rest.tu/crm-service-eid})]

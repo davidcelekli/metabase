@@ -6,7 +6,10 @@ import {
   LINEAR_PROJECTS,
   REQUEST_DISCOUNT,
 } from "embedding-sdk-bundle/test/mocks/http-action";
-import { useDataAppAction } from "embedding-sdk-package/hooks/public/use-action";
+import {
+  type ActionExecuteError,
+  useDataAppAction,
+} from "embedding-sdk-package/hooks/public/use-action";
 import { useActionInfiniteQuery } from "embedding-sdk-package/hooks/public/use-action-infinite-query";
 import { useActionQuery } from "embedding-sdk-package/hooks/public/use-action-query";
 import { defineAction } from "embedding-sdk-package/hooks/public/use-action/define-action";
@@ -59,6 +62,20 @@ const REFUND_ORDER = defineAction({
   table: ORDERS_TABLE,
 });
 
+function FieldErrors({
+  errors,
+}: {
+  errors: ActionExecuteError["data"]["errors"];
+}) {
+  return (
+    <p>
+      {errors === undefined
+        ? "No field errors"
+        : `Field errors ${JSON.stringify(errors)}`}
+    </p>
+  );
+}
+
 function DiscountButton({ parameters }: { parameters: { deal_id: number } }) {
   const { execute, result, error, canExecute } =
     useDataAppAction(REQUEST_DISCOUNT);
@@ -71,9 +88,12 @@ function DiscountButton({ parameters }: { parameters: { deal_id: number } }) {
       </button>
       {result && <p>Discount {result.status}</p>}
       {error && (
-        <p>
-          {error.status} {error.data.errorCode}
-        </p>
+        <>
+          <p>
+            {error.status} {error.data.errorCode}
+          </p>
+          <FieldErrors errors={error.data.errors} />
+        </>
       )}
     </div>
   );
@@ -95,11 +115,14 @@ function ProjectsReader({
       {data && <p>Cursor {data.end_cursor}</p>}
       {fetchedAt !== null && <p>Fetched</p>}
       {error && (
-        <p>
-          {error.data.message}
-          {error.data.errorCode &&
-            ` (${error.data.errorCode}, upstream ${error.data.upstreamStatus}, retry after ${error.retryAfter} s)`}
-        </p>
+        <>
+          <p>
+            {error.data.message}
+            {error.data.errorCode &&
+              ` (${error.data.errorCode}, upstream ${error.data.upstreamStatus}, retry after ${error.retryAfter} s)`}
+          </p>
+          <FieldErrors errors={error.data.errors} />
+        </>
       )}
     </div>
   );
@@ -144,6 +167,7 @@ function RefundButton({ parameters }: RefundButtonProps) {
       {result && <p>Refunded {result["rows-updated"]} order</p>}
       {error && <p>{error.data.message}</p>}
       {error?.data.errors?.status && <p>{error.data.errors.status}</p>}
+      {error && <FieldErrors errors={error.data.errors} />}
       {thrownMessage && <p>{thrownMessage}</p>}
     </div>
   );
@@ -333,6 +357,7 @@ describe("mockDataAppActionNoAccess", () => {
     await userEvent.click(screen.getByRole("button", { name: "Request" }));
 
     expect(await screen.findByText("403 no-access")).toBeInTheDocument();
+    expect(screen.getByText("No field errors")).toBeInTheDocument();
     expect(requestDiscount.calls()).toEqual([{ parameters: { deal_id: 7 } }]);
   });
 
@@ -376,6 +401,25 @@ describe("mockDataAppActionError with an HTTP action", () => {
   });
 });
 
+describe("mockDataAppActionError with an upstream refusal", () => {
+  it("rejects without the field errors the server sets only for invalid parameters", async () => {
+    const linearProjects = mockDataAppActionError(LINEAR_PROJECTS, {
+      status: 400,
+      message: "Upstream refused",
+      errorCode: "upstream-rejected",
+      upstreamStatus: 403,
+    });
+    render(
+      <MetabaseTestProvider dataAppActions={[linearProjects]}>
+        <ProjectsReader parameters={{ first: 50 }} />
+      </MetabaseTestProvider>,
+    );
+
+    expect(await screen.findByText(/^Upstream refused/)).toBeInTheDocument();
+    expect(screen.getByText("No field errors")).toBeInTheDocument();
+  });
+});
+
 describe("mockDataAppActionError", () => {
   it("rejects action with mocked error and field errors", async () => {
     const refund = mockDataAppActionError(REFUND_ORDER, {
@@ -389,5 +433,21 @@ describe("mockDataAppActionError", () => {
     expect(await screen.findByText("Refund failed")).toBeInTheDocument();
     expect(screen.getByText("Status is required")).toBeInTheDocument();
     expect(refund.lastCall()).toEqual({ parameters: { id: 1 } });
+  });
+
+  it("rejects a data action without field errors with the empty map the server sends", async () => {
+    const refund = mockDataAppActionError(REFUND_ORDER, {
+      status: 400,
+      message: "Other rows refer to this row so it cannot be deleted.",
+    });
+
+    await setup({ dataAppActions: [refund] });
+
+    expect(
+      await screen.findByText(
+        "Other rows refer to this row so it cannot be deleted.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Field errors {}")).toBeInTheDocument();
   });
 });

@@ -12,8 +12,8 @@ import {
 } from "metabase/ui";
 import type {
   HttpService,
-  HttpServiceEnvDetail,
   HttpServiceSecretDetail,
+  HttpServiceVariableDetail,
 } from "metabase-types/api";
 
 import {
@@ -24,6 +24,7 @@ import {
 import { FormSection, RowList } from "../HttpActionForm";
 import { HttpRequestEntryList } from "../HttpRequestEditor";
 import { HttpResponseEditor } from "../HttpResponseEditor";
+import { IdentitySetupMessage, useIdentitySetup } from "../IdentitySetup";
 import { IdentityTrustAlert } from "../IdentityTrustAlert";
 
 type HttpServiceDefinitionProps = {
@@ -97,10 +98,10 @@ export function HttpServiceDefinition({ service }: HttpServiceDefinitionProps) {
       </FormSection>
       <FormSection
         label={t`Variables`}
-        description={t`Details of the variables the service or its actions use, as {{env.name}}: what each is, and the default the actions use while it isn't set. Their values are set on the Variables tab.`}
+        description={t`Details of the variables the service or its actions use, as {{variables.name}}: what each is, and the default the actions use while it isn't set. Their values are set on the Variables tab.`}
       >
         <DetailRowList
-          rows={service.env ?? []}
+          rows={service.variables ?? []}
           emptyMessage={t`No variable details`}
           thirdLabel={t`Default`}
           renderThird={(variable) => (
@@ -119,7 +120,7 @@ export function HttpServiceDefinition({ service }: HttpServiceDefinitionProps) {
 }
 
 type DetailRowListProps<
-  Row extends HttpServiceSecretDetail | HttpServiceEnvDetail,
+  Row extends HttpServiceSecretDetail | HttpServiceVariableDetail,
 > = {
   rows: readonly Row[];
   emptyMessage: string;
@@ -130,7 +131,7 @@ type DetailRowListProps<
 
 /** Rows of a secret's or a variable's name, description, and the field its kind adds. */
 function DetailRowList<
-  Row extends HttpServiceSecretDetail | HttpServiceEnvDetail,
+  Row extends HttpServiceSecretDetail | HttpServiceVariableDetail,
 >({ rows, emptyMessage, thirdLabel, renderThird }: DetailRowListProps<Row>) {
   return (
     <RowList
@@ -165,8 +166,12 @@ type IdentitySectionProps = {
   isOn: boolean;
 };
 
-/** Whether every action's request sends the user's identity, and while it does, a warning about where it goes. */
+/**
+ * Whether every action's request sends the user's identity and, while it does, what keeps this instance from signing
+ * it.
+ */
 function IdentitySection({ isOn }: IdentitySectionProps) {
+  const setup = useIdentitySetup();
   return (
     <FormSection label={t`Identity`}>
       <Switch
@@ -176,6 +181,7 @@ function IdentitySection({ isOn }: IdentitySectionProps) {
         description={t`Adds an X-Metabase-Identity header to every action's request: a token that says who the user is, signed with the JWT SSO secret.`}
         disabled
       />
+      {isOn && setup !== undefined && <IdentitySetupMessage setup={setup} />}
       {isOn && <IdentityTrustAlert />}
     </FormSection>
   );

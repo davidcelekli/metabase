@@ -54,9 +54,6 @@ describe("scenarios > data studio > HTTP actions", () => {
 
   it("shows synced actions and their service read-only, needing setup until this instance sets the service's values, and tests the saved actions", () => {
     enableJwtAuth();
-    H.updateSetting("http-request-identity-allowed-origins", [
-      H.HTTP_ACTIONS_TEST_BACKEND_URL,
-    ]);
     H.createHttpActionsSlackEchoValues();
     // read-write, so that only HTTP actions being read-only keeps them from changing
     H.syncHttpActionsRepository({
@@ -106,7 +103,7 @@ describe("scenarios > data studio > HTTP actions", () => {
     cy.findByTestId("http-service-page").within(() => {
       cy.findByRole("alert", { name: "Synced service" }).should("be.visible");
       cy.findByLabelText("Service URL")
-        .should("have.value", "{{env.crm_base_url}}")
+        .should("have.value", "{{variables.crm_base_url}}")
         .and("be.disabled");
     });
 

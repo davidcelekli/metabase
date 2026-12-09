@@ -4,7 +4,6 @@ import { DataActionsTabs } from "metabase-enterprise/http-actions/components/Dat
 import { useHttpActionRowDecorator } from "metabase-enterprise/http-actions/hooks/use-http-action-row-decorator";
 import {
   LazyHttpActionPage,
-  getDataActionRoutes,
   getServiceRoutes,
 } from "metabase-enterprise/http-actions/routes";
 import { hasPremiumFeature } from "metabase-enterprise/settings";
@@ -28,7 +27,6 @@ export function initializePlugin() {
     PLUGIN_DATA_APPS.isEnabled = true;
     PLUGIN_DATA_APPS.getRoutes = getRoutes;
     PLUGIN_DATA_APPS.getDataStudioRoutes = getDataStudioDataAppRoutes;
-    PLUGIN_DATA_APPS.getDataActionRoutes = getDataActionRoutes;
     PLUGIN_DATA_APPS.getServiceRoutes = getServiceRoutes;
     PLUGIN_DATA_APPS.HttpActionPage = LazyHttpActionPage;
     PLUGIN_DATA_APPS.useHttpActionRowDecorator = useHttpActionRowDecorator;

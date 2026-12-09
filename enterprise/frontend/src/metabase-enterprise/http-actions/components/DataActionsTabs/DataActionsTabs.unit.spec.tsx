@@ -7,7 +7,6 @@ describe("DataActionsTabs", () => {
   it.each([
     { tab: "Actions", href: "/data-studio/actions" },
     { tab: "Services", href: "/data-studio/services" },
-    { tab: "Identity", href: "/data-studio/actions/identity" },
   ])(
     "selects the $tab tab at its URL with a trailing slash, and links it to $href",
     ({ tab, href }) => {

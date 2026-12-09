@@ -26,7 +26,7 @@ import {
 const CRM_SERVICE = createMockHttpService({
   id: 1,
   request: {
-    url: "{{env.crm_base_url}}/api",
+    url: "{{variables.crm_base_url}}/api",
     headers: { Authorization: "Bearer {{secrets.crm_api_token}}" },
   },
   response: { error_message: "errors[0].message" },
@@ -255,7 +255,7 @@ describe("HttpActionPage", () => {
         within(service).getByRole("link", { name: "CRM" }),
       ).toHaveAttribute("href", "/data-studio/services/1");
       expect(screen.getByLabelText("The service's URL")).toHaveTextContent(
-        "{{env.crm_base_url}}/api",
+        "{{variables.crm_base_url}}/api",
       );
       expect(screen.getByLabelText("Path")).toHaveValue(
         "/deals/{{params.deal_id}}",

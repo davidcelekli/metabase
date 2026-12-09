@@ -20,8 +20,8 @@ import {
 } from "metabase/ui";
 import * as Urls from "metabase/urls";
 import {
-  useListHttpRequestEnvsQuery,
   useListHttpRequestSecretsQuery,
+  useListHttpRequestVariablesQuery,
 } from "metabase-enterprise/api";
 import type {
   HttpActionRequest,
@@ -33,6 +33,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   HTTP_SERVICE_ICON_NAME,
   NUMBER_INPUT_WIDTH,
+  getVariableDefaults,
   scanPlaceholders,
   scanRequestPlaceholders,
 } from "../../utils";
@@ -72,7 +73,9 @@ export function HttpRequestEditor({
   const { data: secretList } = useListHttpRequestSecretsQuery(
     serviceId ?? skipToken,
   );
-  const { data: envList } = useListHttpRequestEnvsQuery(serviceId ?? skipToken);
+  const { data: variableList } = useListHttpRequestVariablesQuery(
+    serviceId ?? skipToken,
+  );
   const replacedHeaderNames = useMemo(
     () =>
       new Set(
@@ -90,20 +93,15 @@ export function HttpRequestEditor({
     ]);
     return {
       secrets: _.union(serviceNames.secrets, actionNames.secrets),
-      env: _.union(serviceNames.env, actionNames.env),
+      variables: _.union(serviceNames.variables, actionNames.variables),
     };
   }, [request, service, replacedHeaderNames]);
-  const envDefaults = useMemo(
-    () =>
-      new Set(
-        (service?.env ?? [])
-          .filter((item) => item.default !== undefined)
-          .map(({ name }) => name),
-      ),
+  const variableDefaults = useMemo(
+    () => (service !== undefined ? getVariableDefaults(service) : new Map()),
     [service],
   );
   const setSecretNames = getSetNames(secretList);
-  const setEnvNames = getSetNames(envList);
+  const setVariableNames = getSetNames(variableList);
 
   return (
     <Stack gap="2.5rem" data-testid="http-request-editor">
@@ -200,7 +198,7 @@ export function HttpRequestEditor({
             description={c(
               "{0} is a link to the service's Variables tab that reads 'its Variables tab'",
             )
-              .jt`The variables the request uses, as {{env.name}}, with the service's. Their values are set on the service's page, on ${(
+              .jt`The variables the request uses, as {{variables.name}}, with the service's. Their values are set on the service's page, on ${(
               <Link
                 key="variables"
                 to={Urls.dataStudioServiceVariables(service.id)}
@@ -210,11 +208,11 @@ export function HttpRequestEditor({
               </Link>
             )}.`}
             emptyMessage={t`No variables`}
-            names={usedNames.env}
+            names={usedNames.variables}
             isSet={(name) =>
-              setEnvNames === undefined
+              setVariableNames === undefined
                 ? undefined
-                : setEnvNames.has(name) || envDefaults.has(name)
+                : setVariableNames.has(name) || variableDefaults.has(name)
             }
           />
         </>
