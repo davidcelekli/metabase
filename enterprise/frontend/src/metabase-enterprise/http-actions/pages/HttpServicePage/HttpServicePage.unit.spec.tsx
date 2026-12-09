@@ -118,6 +118,7 @@ describe("HttpServicePage", () => {
             error_message: "error.message",
             result: { id: "string" },
             failure_when: [{ path: "ok", equals: false }],
+            cache: { ttl_seconds: 60 },
           },
         }),
       ],
@@ -163,6 +164,11 @@ describe("HttpServicePage", () => {
     expect(
       within(getRegion("Failure when")).getByText("ok equals false"),
     ).toBeInTheDocument();
+    expect(
+      within(getRegion("Cache")).getByLabelText(
+        "Reuse a successful result for",
+      ),
+    ).toHaveValue("60");
   });
 
   it("has no save and no delete", async () => {

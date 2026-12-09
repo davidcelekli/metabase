@@ -7,7 +7,8 @@
    [metabase.analytics.snowplow-test :as snowplow-test]
    [metabase.serialization.core :as serialization]
    [metabase.test :as mt]
-   [metabase.test.http-client :as client]))
+   [metabase.test.http-client :as client]
+   [metabase.util :as u]))
 
 (set! *warn-on-reflection* true)
 
@@ -19,19 +20,24 @@
   (data-apps.tu/preview-headers "app-not-on-instance"))
 
 (defn- run
-  "The response to a run of `definition` with `parameters`, sent with `api-key` and `headers`, expecting `status`."
-  [api-key headers status definition parameters]
-  (client/client-full-response :post status "ee/http-action/run"
-                               {:request-options {:headers (assoc headers "x-api-key" api-key)}}
-                               {:definition definition :parameters parameters}))
+  "The response to a run of `definition` with `parameters` and the other body keys `more`, sent with `api-key` and
+  `headers`, expecting `status`."
+  ([api-key headers status definition parameters]
+   (run api-key headers status definition parameters {}))
+  ([api-key headers status definition parameters more]
+   (client/client-full-response :post status "ee/http-action/run"
+                                {:request-options {:headers (assoc headers "x-api-key" api-key)}}
+                                (merge {:definition definition :parameters parameters} more))))
 
 (defn- execute
-  "The response to a dev preview's run of the saved action with the entity id `eid` with `parameters`, sent with
-  `api-key`, expecting `status`."
-  [api-key status eid parameters]
-  (client/client-full-response :post status (format "action/%s/execute" eid)
-                               {:request-options {:headers (assoc preview "x-api-key" api-key)}}
-                               {:parameters parameters}))
+  "The response to a dev preview's run of the saved action with the entity id `eid` with `parameters` and the other
+  body keys `more`, sent with `api-key`, expecting `status`."
+  ([api-key status eid parameters]
+   (execute api-key status eid parameters {}))
+  ([api-key status eid parameters more]
+   (client/client-full-response :post status (format "action/%s/execute" eid)
+                                {:request-options {:headers (assoc preview "x-api-key" api-key)}}
+                                (merge {:parameters parameters} more))))
 
 (defn- answer
   "What a client reads of `response`."
@@ -73,6 +79,66 @@
                                             (map :data (snowplow-test/pop-event-data-and-user-id!)))]
              (is (= [{"event" "action_executed" "source" "dev_preview" "type" "http_action"}] events))
              (is (nil? (snowplow-test/schema-violation :snowplow/action data))))))))))
+
+(def ^:private cache-headers ["Cache-Status" "X-Metabase-Result-Age" "X-Metabase-Result-TTL"])
+
+(defn- read-deal-definition
+  "The definition of an action that reads a deal from the test CRM, keeping a result for as long as its service does."
+  []
+  {:entity_id   (u/generate-nano-id)
+   :name        "readDeal"
+   :type        "http_action"
+   :http_action {:service    actions-rest.tu/crm-service-eid
+                 :parameters [{:slug "deal_id" :type "integer" :required true}]
+                 :request    {:method "GET" :path "/api/v2/deals/{{params.deal_id}}"}
+                 :response   {:result {:name "string"}}}})
+
+(deftest run-skips-cache-test
+  (do-with-admin-key!
+   (constantly (actions-rest.tu/json-response 200 {:name "Acme"})) {:service-cache {:ttl_seconds 60}}
+   (fn [api-key requests]
+     (let [definition (read-deal-definition)
+           responses  (doall (repeatedly 2 #(run api-key preview 200 definition {"deal_id" 5})))]
+       (testing "a definition whose service keeps a result reaches the upstream on every run"
+         (is (= [{:name "Acme"} {:name "Acme"}] (map :body responses)))
+         (is (= 2 (count @requests))))
+       (testing "and answers no header of the result cache"
+         (is (= [] (for [response responses
+                         header   cache-headers
+                         :when    (get-in response [:headers header])]
+                     header))))))))
+
+(deftest run-read-test
+  (do-with-admin-key!
+   (constantly (actions-rest.tu/json-response 200 {:name "Acme"})) {:service-cache {:ttl_seconds 60}}
+   (fn [api-key requests]
+     (let [cached   (read-deal-definition)
+           uncached (assoc-in (read-deal-definition) [:http_action :response :cache] false)
+           read     {:read true}]
+       (run! import-definition! [cached uncached])
+       (testing "a read hook's run answers what its read of the imported action answers"
+         (is (= (answer (execute api-key 200 (:entity_id cached) {"deal_id" 5} read))
+                (answer (run api-key preview 200 cached {"deal_id" 5} read))))
+         (is (=? {:body {:error-code "not-cacheable"}} (run api-key preview 400 uncached {"deal_id" 5} read)))
+         (is (= (answer (execute api-key 400 (:entity_id uncached) {"deal_id" 5} read))
+                (answer (run api-key preview 400 uncached {"deal_id" 5} read)))))
+       (testing "and a read of a definition that keeps no result sends nothing"
+         (is (= 2 (count @requests))))))))
+
+(deftest run-shares-hold-test
+  (do-with-admin-key!
+   (constantly (assoc-in (actions-rest.tu/json-response 429 {}) [:headers "Retry-After"] "5")) {}
+   (fn [api-key requests]
+     (let [definition (actions-rest.tu/request-discount-definition)]
+       (import-definition! definition)
+       (run api-key preview 429 definition params)
+       (testing "an upstream's 429 to a run holds back the saved action with the definition's entity id"
+         (is (=? {:headers {"Retry-After" #"\d+"} :body {:error-code "too-many-requests"}}
+                 (execute api-key 429 (:entity_id definition) params)))
+         (is (= 1 (count @requests))))
+       (testing "and the runs of the definition after it"
+         (run api-key preview 429 definition params)
+         (is (= 1 (count @requests))))))))
 
 (deftest run-refused-test
   (do-with-admin-key!

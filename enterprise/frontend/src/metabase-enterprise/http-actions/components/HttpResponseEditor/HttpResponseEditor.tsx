@@ -2,6 +2,9 @@ import { t } from "ttag";
 
 import { Group, Select, Stack, TagsInput, Text, TextInput } from "metabase/ui";
 import type {
+  ActionTestResult,
+  HttpAction,
+  HttpActionOwnResponse,
   HttpActionResponse,
   HttpActionResultField,
   HttpActionResultFieldType,
@@ -10,17 +13,25 @@ import type {
 import { GRAPHQL_DEFAULT_ERROR_MESSAGE, SHORT_INPUT_WIDTH } from "../../utils";
 import { FormSection, RowList } from "../HttpActionForm";
 
+import { HttpActionCacheSection, HttpCacheSection } from "./HttpCacheSection";
 import { HttpFailureWhenSection } from "./HttpFailureWhenSection";
 
 const PATH_EXAMPLES = "error.message, errors[0].text, error['detail.text']";
 
 type HttpResponseEditorProps = {
   /** The response the action or the service sets itself. */
-  response: HttpActionResponse | null | undefined;
+  response: HttpActionOwnResponse | null | undefined;
   /** The service's response, of which an action uses each part until it sets its own. */
   inherited?: HttpActionResponse | null;
   /** Whether the action's request has a GraphQL body, whose defaults apply to what neither it nor its service sets. */
   isGraphqlBody?: boolean;
+  /** The last test that ran, whose `Cache-Control` the action's cache notes when the setting overrides it. */
+  testRun?: ActionTestResult;
+  /** For an action: the saved one, whose cache can be cleared, and whether it may write, as a POST that isn't a GraphQL query may. */
+  actionCache?: {
+    action: HttpAction;
+    mayWrite: boolean;
+  };
 };
 
 /** How an action or a service reads the response; an action's GraphQL body sets defaults. */
@@ -28,10 +39,13 @@ export function HttpResponseEditor({
   response,
   inherited,
   isGraphqlBody = false,
+  testRun,
+  actionCache,
 }: HttpResponseEditorProps) {
   const statuses = response?.success_status ?? [];
   const errorMessage = response?.error_message ?? "";
   const result = response?.result ?? {};
+  const ownCache = response?.cache;
   const inheritedStatuses = inherited?.success_status ?? [];
   const inheritedResultNames = Object.keys(inherited?.result ?? {});
   const hasStatuses = statuses.length > 0;
@@ -90,6 +104,22 @@ export function HttpResponseEditor({
         inherited={inherited?.failure_when}
         isGraphqlBody={isGraphqlBody}
       />
+      {actionCache === undefined ? (
+        <HttpCacheSection
+          ttlSeconds={ownCache !== false ? ownCache?.ttl_seconds : undefined}
+        />
+      ) : (
+        // an action caches only what its service does, so without a service cache it has no row
+        inherited?.cache !== undefined && (
+          <HttpActionCacheSection
+            cache={ownCache}
+            serviceCache={inherited.cache}
+            action={actionCache.action}
+            mayWrite={actionCache.mayWrite}
+            testRun={testRun}
+          />
+        )
+      )}
     </Stack>
   );
 }

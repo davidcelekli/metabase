@@ -15,6 +15,7 @@ import type {
 import { isObject } from "metabase-types/guards";
 
 export const DEFAULT_TIMEOUT_MS = 10000;
+export const MAX_CACHE_TTL_SECONDS = 3600;
 
 // the widths of inputs that hold a short value, the same on every tab of an action's page
 export const SHORT_INPUT_WIDTH = "24rem";
