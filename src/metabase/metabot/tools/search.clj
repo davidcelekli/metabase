@@ -449,37 +449,38 @@
         vector-rule     (or vector-selection (metabot.settings/metabot-search-vector-selection))
         engines         (when debug? (atom (sorted-set)))
         vector-k        (when (= :floor vector-rule) (metabot.settings/metabot-search-vector-k))
-        ;; the user's data lens, computed once for every context built below
-        lens            {:is-impersonated-user? (perms/impersonated-user?)
+        ;; Reuse the same user restrictions across the per-query and fused-result contexts.
+        restrictions    {:is-impersonated-user? (perms/impersonated-user?)
                          :is-sandboxed-user?    (perms/sandboxed-user?)
                          :is-routed-user?       (perms/routed-user?)}
         ranked-fn       (fn [search-string search-engine]
                           (let [search-context (search/search-context
                                                 (cond-> (merge
-                                                         lens
+                                                         restrictions
                                                          {:search-string                       search-string
                                                           :models                              search-models
-                                                          :table-db-id                         database-id
-                                                          :created-at                          created-at
-                                                          :last-edited-at                      last-edited-at
+                                                          :filters
+                                                          {:database-id    database-id
+                                                           :created-at     created-at
+                                                           :last-edited-at last-edited-at}
                                                           :current-user-id                     api/*current-user-id*
                                                           :is-superuser?                       api/*is-superuser?*
                                                           :filter-items-in-personal-collection "exclude-others"
                                                           :context                             :metabot
-                                                          :archived                            (boolean archived)})
+                                                          :archived?                           (boolean archived)})
                                                   (not= :cutoff vector-rule)
                                                   (assoc :vector-selection vector-rule
                                                          :vector-k         vector-k)
                                                   use-verified?
-                                                  (assoc :curated true)
+                                                  (assoc-in [:filters :curated] true)
                                                   weights
                                                   (assoc :weights weights)
                                                   search-engine
                                                   (assoc :search-engine (name search-engine))
                                                   (seq created-by)
-                                                  (assoc :created-by (set created-by))
+                                                  (assoc-in [:filters :creator-id] (set created-by))
                                                   collection-id
-                                                  (assoc :collection collection-id)))
+                                                  (assoc-in [:filters :collection-id] collection-id)))
                                 _              (log/infof "[METABOT-SEARCH] Search context models: %s"
                                                           (:models search-context))
                                 ;; No :limit/:offset in the per-query context — ranked-results returns the
@@ -544,12 +545,12 @@
         ;; [offset, offset+limit), so only the returned page is hydrated.
         {:keys [data total]}
         (search/search-results
-         (search/search-context (merge lens {:search-string   nil
+         (search/search-context (merge restrictions {:search-string   nil
                                              :models          search-models
                                              :current-user-id api/*current-user-id*
                                              :is-superuser?   api/*is-superuser?*
-                                             :offset          (or offset 0)
-                                             :limit           limit}))
+                                             :offset-int      (or offset 0)
+                                             :limit-int       limit}))
          search/model-set
          (vec fused-ranked))
         ;; Live document validation can remove stale and unreadable hits from the ranked page.
