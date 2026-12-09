@@ -629,8 +629,16 @@
       (:calculate-available-models? search-ctx)
       (assoc :available_models (model-set-fn search-ctx)))))
 
-(defn- rank-results
-  [search-ctx]
+(mu/defn ranked-results
+  "The scored, permission-filtered result set for `search-ctx`, ordered best-first and capped at
+  [[search.config/max-filtered-results]]. Rows are normalized index records — not yet paginated,
+  hydrated or serialized — each carrying at least `:id` and `:model`.
+
+  Exposed as its own step so a caller holding several ranked sets can combine them (e.g. fusing
+  the rankings of several queries) and paginate the combination *before* anything is hydrated.
+  Hydration is the expensive part, so it should only ever run on the rows actually returned.
+  Pass the result to [[search-results]] for the API response shape; [[search]] composes the two."
+  [search-ctx :- SearchContext]
   (let [reducible-results (search.engine/results search-ctx)
         scoring-ctx       (select-keys search-ctx [:search-engine :search-string :search-native-query])
         xf                (comp
@@ -643,37 +651,10 @@
                            (keep #(search.engine/score scoring-ctx %)))]
     (scoring/top-results reducible-results search.config/max-filtered-results xf)))
 
-(defn- with-appdb-fallback
-  [search-ctx search-fn]
-  (try
-    (search-fn search-ctx)
-    (catch Exception e
-      (let [{:search/keys [index-not-found?], :keys [search-engine]} (u/all-ex-data e)]
-        (if (and index-not-found? (= :search.engine/appdb search-engine))
-          (let [fallback (assoc search-ctx
-                                :search-engine :search.engine/in-place
-                                :models (search.in-place.filter/search-context->applicable-models search-ctx))]
-            (search-fn fallback))
-          (throw e))))))
-
-(mu/defn ranked-results
-  "The scored, permission-filtered result set for `search-ctx`, ordered best-first and capped at
-  [[search.config/max-filtered-results]]. Rows are normalized index records — not yet paginated,
-  hydrated or serialized — each carrying at least `:id` and `:model`.
-
-  Exposed as its own step so a caller holding several ranked sets can combine them (e.g. fusing
-  the rankings of several queries) and paginate the combination *before* anything is hydrated.
-  Hydration is the expensive part, so it should only ever run on the rows actually returned.
-  Pass the result to [[search-results]] for the API response shape; [[search]] composes the two."
-  [search-ctx :- SearchContext]
-  (with-appdb-fallback search-ctx rank-results))
-
 (mu/defn search
   "Builds a search query that includes all the searchable entities, and runs it."
   [search-ctx :- SearchContext]
   (tracing/with-span :search "search.execute" {:search/engine       (name (:search-engine search-ctx))
                                                :search/query-length (count (:search-string search-ctx))
                                                :search/model-count  (count (:models search-ctx))}
-    (with-appdb-fallback search-ctx
-      (fn [context]
-        (search-results context search.engine/model-set (rank-results context))))))
+    (search-results search-ctx search.engine/model-set (ranked-results search-ctx))))
