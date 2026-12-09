@@ -39,5 +39,18 @@ export function getHeaderLabel(
       return t`Data actions that use ${nodeLabel}`;
     case "data-app":
       return t`Data apps that use ${nodeLabel}`;
+    case "question-test":
+      return t`Question tests of ${nodeLabel}`;
+    case "model-test":
+      return t`Model tests of ${nodeLabel}`;
+    case "metric-test":
+      return t`Metric tests of ${nodeLabel}`;
+    case "transform-test":
+    case "segment-test":
+    case "measure-test":
+    case "action-test":
+      return t`Tests of ${nodeLabel}`;
+    case "test-fixture":
+      return t`Test fixtures that use ${nodeLabel}`;
   }
 }
