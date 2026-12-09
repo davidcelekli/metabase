@@ -237,7 +237,8 @@
 
 (api.macros/defendpoint :get "/generate/services" :- GeneratedFiles
   "The `metabase.services.ts` file of a synced repository's `services/` directory, from which the definitions of its
-  HTTP actions name their services: every service of this instance, by its entity id. Superusers only."
+  HTTP actions name their services: every service of this instance, the built-in ones included, by its entity id.
+  Superusers only."
   []
   (api/check-superuser)
   [{:path "metabase.services.ts" :contents (generate.schema/services-file (http-request/services))}])

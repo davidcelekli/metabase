@@ -526,18 +526,19 @@
   (mt/with-premium-features #{:data-apps}
     (actions-rest.tu/with-crm-service
       (mt/with-temp [:model/HttpService _ (assoc actions-rest.tu/crm-service
-                                                 :entity_id "otherservicehttpact01"
-                                                 :name      "Other")]
+                                                 :entity_id "builtinservicehttpac1"
+                                                 :name      "Built in"
+                                                 :builtin   "built_in")]
         (testing "a non-superuser can't generate the services file"
           (mt/user-http-request :rasta :get 403 "ee/apps/generate/services"))
         (let [[{:keys [path contents]} :as files] (mt/user-http-request :crowberto :get 200
                                                                         "ee/apps/generate/services")]
           (is (= 1 (count files)))
           (is (= "metabase.services.ts" path))
-          (testing "the file names every service of the instance by its entity id"
+          (testing "the file names every service of the instance by its entity id, the built-in ones included"
             (is (str/includes? contents (str "export const crm = {\n  entityId: \"" actions-rest.tu/crm-service-eid
                                              "\"\n} as const;\n")))
-            (is (str/includes? contents (str "export const other = {\n  entityId: \"otherservicehttpact01\"\n"
+            (is (str/includes? contents (str "export const built_in = {\n  entityId: \"builtinservicehttpac1\"\n"
                                              "} as const;\n")))))))))
 
 (deftest generate-queries-test
