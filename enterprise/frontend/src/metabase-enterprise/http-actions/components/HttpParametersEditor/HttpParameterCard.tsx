@@ -20,7 +20,7 @@ import {
 } from "../HttpParameterInputs";
 
 import { ParameterCard } from "./ParameterCard";
-import { getParameterTypeOptions } from "./utils";
+import { getListItemTypeOptions, getParameterTypeOptions } from "./utils";
 
 type HttpParameterCardProps = {
   item: ParameterItem;
@@ -69,6 +69,26 @@ export function HttpParameterCard({
             disabled
           />
         )}
+        {parameter.type === "list" && (
+          <Select
+            w={SHORT_INPUT_WIDTH}
+            inputWrapperOrder={INLINE_INPUT_WRAPPER_ORDER}
+            label={t`Item type`}
+            data={getListItemTypeOptions()}
+            value={parameter.items.type}
+            disabled
+          />
+        )}
+        {parameter.type === "list" && parameter.items.type === "enum" && (
+          <TagsInput
+            w={SHORT_INPUT_WIDTH}
+            inputWrapperOrder={INLINE_INPUT_WRAPPER_ORDER}
+            label={t`Values`}
+            description={t`The values each item can have.`}
+            value={parameter.items.values}
+            disabled
+          />
+        )}
       </Group>
       <Textarea
         label={t`Description`}
@@ -96,6 +116,12 @@ export function HttpParameterCard({
           placeholder={t`No default`}
           isInline
         />
+        {parameter.type === "list" && (
+          <ParameterLimitInputs
+            type={parameter.items.type}
+            limits={getParameterLimits(parameter.items)}
+          />
+        )}
         <ParameterLimitInputs
           type={parameter.type}
           limits={getParameterLimits(parameter)}

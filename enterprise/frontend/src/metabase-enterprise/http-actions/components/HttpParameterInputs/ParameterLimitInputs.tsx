@@ -5,6 +5,7 @@ import { Group, NumberInput } from "metabase/ui";
 import { NUMBER_INPUT_WIDTH } from "../../utils";
 
 import {
+  DEFAULT_MAX_LIST_ITEMS,
   DEFAULT_MAX_STRING_LENGTH,
   type HttpParameterLimitField,
   type HttpParameterLimits,
@@ -14,14 +15,15 @@ import {
 } from "./utils";
 
 type ParameterLimitInputsProps = {
-  /** The type of the parameter. */
+  /** The type of the parameter, or of a list's items. */
   type: HttpParameterType;
   limits: HttpParameterLimits;
 };
 
 /**
  * The limits a parameter of `type` can have, in disabled inputs in a row with other inputs: a minimum and a maximum for
- * a number, and a maximum length for a string. Nothing for a type without limits.
+ * a number, a maximum length for a string, and a minimum and a maximum number of items for a list. Nothing for a type
+ * without limits.
  */
 export function ParameterLimitInputs({
   type,
@@ -59,6 +61,11 @@ function getLimitTexts(): Record<
     max_length: {
       label: t`Maximum length`,
       placeholder: String(DEFAULT_MAX_STRING_LENGTH),
+    },
+    min_items: { label: t`Minimum items`, placeholder: t`No minimum` },
+    max_items: {
+      label: t`Maximum items`,
+      placeholder: String(DEFAULT_MAX_LIST_ITEMS),
     },
   };
 }

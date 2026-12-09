@@ -1,0 +1,22 @@
+name: getDeal
+description: Read a deal's name and amount from the test CRM, kept for the service's five minutes
+entity_id: ZhmIVEVyR2enkh6OGxWIf
+type: http_action
+http_action:
+  service: crmservicehttpaction1
+  parameters:
+    - slug: deal_id
+      type: integer
+      required: true
+  request:
+    method: GET
+    path: "/api/v2/deals/{{params.deal_id}}"
+    query:
+      fields: name,amount
+  response:
+    error_message: error.message
+    result:
+      name: string
+      amount: integer
+serdes/meta:
+  - model: Action

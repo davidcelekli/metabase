@@ -47,7 +47,8 @@ summary: Breaking changes to the Metabase API, listed by release.
     action's `can_write` is `false`. An HTTP action's name starts with a letter and holds only letters, digits and
     underscores. Its `collection_id` is a collection of the `data-actions` namespace, or `null` for the root of that
     namespace. An HTTP action has no `model_id`, `parameters`, `parameter_mappings` or `visualization_settings`; its
-    `parameters` in responses are computed from its definition.
+    `parameters` in responses are computed from its definition. An `http_action` parameter's `default` must fit its
+    own limits and values.
   - A `data-actions` collection that holds an HTTP action, itself or in a collection below it, is read-only: its
     `can_write` is `false`, as is that of every action in it, and `PUT /api/collection/:id` on it and
     `POST /api/collection` of a collection in it answer `403`. Its permissions stay editable.

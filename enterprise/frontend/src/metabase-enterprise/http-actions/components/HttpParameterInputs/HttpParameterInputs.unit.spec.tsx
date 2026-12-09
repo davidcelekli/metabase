@@ -8,7 +8,7 @@ import {
 } from "./index";
 
 type SetupOpts = {
-  parameter: Pick<HttpActionParameterFields, "type" | "values">;
+  parameter: Pick<HttpActionParameterFields, "type" | "values" | "items">;
   value?: HttpParameterValue;
   maxLength?: number;
 };
@@ -36,12 +36,12 @@ describe("ParameterValueField", () => {
   it("is disabled without an onChange", () => {
     renderWithProviders(
       <ParameterValueField
-        parameter={{ type: "string" }}
-        value="Q3"
+        parameter={{ type: "list", items: { type: "integer" } }}
+        value={[]}
         label="Due"
       />,
     );
-    expect(screen.getByLabelText("Due")).toBeDisabled();
+    expect(screen.getByPlaceholderText("Empty list")).toBeDisabled();
   });
 
   it("shows a date and time with a zone offset", () => {
@@ -65,6 +65,7 @@ describe("ParameterLimitInputs", () => {
   it.each([
     { type: "integer", labels: ["Minimum", "Maximum"] },
     { type: "string", labels: ["Maximum length"] },
+    { type: "list", labels: ["Minimum items", "Maximum items"] },
     { type: "boolean", labels: [] },
   ] as const)("offers the limits of a $type parameter", ({ type, labels }) => {
     renderWithProviders(<ParameterLimitInputs type={type} limits={{}} />);

@@ -2,9 +2,24 @@ import type { ChangeEvent } from "react";
 import { match } from "ts-pattern";
 import { t } from "ttag";
 
-import { Select, TextInput, type TextInputProps, Textarea } from "metabase/ui";
+import {
+  MultiSelect,
+  Select,
+  TagsInput,
+  TextInput,
+  type TextInputProps,
+  Textarea,
+} from "metabase/ui";
+import type {
+  HttpActionListItemType,
+  HttpParameterListValue,
+} from "metabase-types/api";
 
-import { NUMBER_INPUT_WIDTH, SHORT_INPUT_WIDTH } from "../../utils";
+import {
+  NUMBER_INPUT_WIDTH,
+  SHORT_INPUT_WIDTH,
+  isValueOfType,
+} from "../../utils";
 import { OptionalNumberInput } from "../HttpActionForm";
 
 import {
@@ -18,10 +33,10 @@ import {
 const MAX_SHORT_TEXT_LENGTH = 255;
 
 type ParameterValueFieldProps = {
-  /** What chooses the input: its type and an enum's values. */
-  parameter: Pick<HttpActionParameterFields, "type" | "values">;
+  /** What chooses the input: its type, an enum's values, and a list's items. */
+  parameter: Pick<HttpActionParameterFields, "type" | "values" | "items">;
   value: HttpParameterValue | undefined;
-  /** Called with undefined when the input is cleared. Without it, the input is disabled. */
+  /** Called with undefined when the input is cleared, or a list's last item is removed. Without it, the input is disabled. */
   onChange?: (value: HttpParameterValue | undefined) => void;
   label: string;
   description?: string;
@@ -40,7 +55,7 @@ type ParameterValueFieldProps = {
 /**
  * An input of a value of `parameter`'s type: a default or a test value. A date
  * is picked natively; a date and time is typed, since the native picker shows nothing for a value with a zone offset. A
- * string that can be over 255 characters long is typed in a text area.
+ * string that can be over 255 characters long is typed in a text area, and a list's items in a tags input.
  */
 export function ParameterValueField({
   parameter,
@@ -52,15 +67,31 @@ export function ParameterValueField({
   maxLength,
   ...fieldProps
 }: ParameterValueFieldProps) {
+  const hint = getFormatHint(parameter);
   const getInputProps = (width?: string): SharedInputProps => ({
     ...fieldProps,
     ...(isInline
       ? { w: width, inputWrapperOrder: INLINE_INPUT_WRAPPER_ORDER }
       : { maw: width }),
+    description:
+      [fieldProps.description, hint]
+        .filter((part) => part !== undefined)
+        .join(" ") || undefined,
     disabled: onChange === undefined,
   });
 
-  const text = value === undefined ? "" : String(value);
+  if (parameter.type === "list") {
+    return (
+      <ListValueInput
+        items={parameter.items}
+        value={Array.isArray(value) ? value : undefined}
+        inputProps={getInputProps(SHORT_INPUT_WIDTH)}
+        onChange={onChange}
+      />
+    );
+  }
+
+  const text = value === undefined || Array.isArray(value) ? "" : String(value);
   const handleTextChange = (
     event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => onChange?.(getTextOrUndefined(event.target.value));
@@ -128,17 +159,30 @@ export function ParameterValueField({
     .with("datetime", () => (
       <TextInput
         {...getInputProps(SHORT_INPUT_WIDTH)}
-        description={[
-          fieldProps.description,
-          t`As an ISO 8601 date and time: 2026-01-31T09:00:00.`,
-        ]
-          .filter((part) => part !== undefined)
-          .join(" ")}
         value={text}
         onChange={handleTextChange}
       />
     ))
     .exhaustive();
+}
+
+/** How to type a date and time, or a list's date: a single date is picked natively. */
+function getFormatHint(
+  parameter: ParameterValueFieldProps["parameter"],
+): string | undefined {
+  return match(
+    parameter.type === "list" ? parameter.items?.type : parameter.type,
+  )
+    .with("date", () =>
+      parameter.type === "list"
+        ? t`As an ISO 8601 date: 2026-01-31.`
+        : undefined,
+    )
+    .with(
+      "datetime",
+      () => t`As an ISO 8601 date and time: 2026-01-31T09:00:00.`,
+    )
+    .otherwise(() => undefined);
 }
 
 type SharedInputProps = Pick<
@@ -153,3 +197,47 @@ type SharedInputProps = Pick<
   | "maw"
   | "inputWrapperOrder"
 >;
+
+type ListValueInputProps = {
+  items: HttpActionParameterFields["items"];
+  value: Readonly<HttpParameterListValue> | undefined;
+  inputProps: SharedInputProps;
+  onChange?: (value: HttpParameterListValue | undefined) => void;
+};
+
+/** The items of a list value; an empty list says so in its placeholder. */
+function ListValueInput({
+  items,
+  value,
+  inputProps,
+  onChange,
+}: ListValueInputProps) {
+  const listProps = {
+    ...inputProps,
+    placeholder: value?.length === 0 ? t`Empty list` : inputProps.placeholder,
+    value: (value ?? []).map(String),
+    onChange: (texts: string[]) =>
+      onChange?.(
+        texts.length > 0
+          ? texts.map((text) => parseListItem(text, items?.type))
+          : undefined,
+      ),
+  };
+  return items?.type === "enum" ? (
+    <MultiSelect {...listProps} data={items.values ?? []} />
+  ) : (
+    // an item can hold a comma, as a name or a decimal comma does, so only Enter and blur end one
+    <TagsInput {...listProps} splitChars={[]} />
+  );
+}
+
+/** `text` as an item of `itemType`: the number in it for a number item, else the text as typed. */
+function parseListItem(
+  text: string,
+  itemType: HttpActionListItemType | undefined,
+): string | number {
+  const number = Number(text);
+  return itemType !== undefined && isValueOfType(number, itemType)
+    ? number
+    : text;
+}

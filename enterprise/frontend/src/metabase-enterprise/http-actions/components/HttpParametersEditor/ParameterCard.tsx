@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { c } from "ttag";
 
 import { Card, Code, Group, Stack, Text } from "metabase/ui";
 import { titleize } from "metabase/utils/formatting/strings";
@@ -36,9 +37,7 @@ export function ParameterCard({
             <Group gap="sm">
               <Text fw="bold">{label}</Text>
               <Code>{`{{params.${parameter.slug}}}`}</Code>
-              <Text c="text-secondary">
-                {getParameterTypeLabel(parameter.type)}
-              </Text>
+              <Text c="text-secondary">{getTypeLabel(parameter)}</Text>
               {status}
             </Group>
             {action}
@@ -49,4 +48,13 @@ export function ParameterCard({
       </Stack>
     </Card>
   );
+}
+
+function getTypeLabel(parameter: HttpActionParameter): string {
+  if (parameter.type !== "list") {
+    return getParameterTypeLabel(parameter.type);
+  }
+  const itemTypeLabel = getParameterTypeLabel(parameter.items.type);
+  return c("{0} is the type of each item of a list, such as Integer")
+    .t`List of ${itemTypeLabel}`;
 }

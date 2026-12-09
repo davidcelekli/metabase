@@ -1,0 +1,21 @@
+name: postDealUpdate
+description: Post a deal's update through the built-in Slack service; the instance's slack_api_url points it at the echo endpoint
+entity_id: 2lXHVJYT93B2XGiuHJn3X
+type: http_action
+http_action:
+  service: IV7OKnQHmFV6Q2_ugBPA_
+  parameters:
+    - slug: text
+      type: string
+      required: true
+      max_length: 40000
+  request:
+    method: POST
+    path: /chat.postMessage
+    body:
+      type: json
+      content:
+        channel: C0123456789
+        text: "{{params.text}}"
+serdes/meta:
+  - model: Action
