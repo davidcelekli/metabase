@@ -51,6 +51,28 @@ const REQUEST_DISCOUNT = createMockHttpAction({
   },
 });
 
+const TEAM_QUERY = "query Team($id: String!) {\n  team(id: $id) { name }\n}";
+
+const TEAM_NAME = createMockHttpAction({
+  id: REQUEST_DISCOUNT.id,
+  name: "teamName",
+  http_action: {
+    service: MOCK_HTTP_SERVICE_ENTITY_ID,
+    request: {
+      method: "POST",
+      path: "/graphql",
+      body: {
+        type: "graphql",
+        query: TEAM_QUERY,
+        variables: { id: "{{params.team_id}}" },
+      },
+    },
+    response: {
+      result: { name: { path: "data.team.name", type: "string" } },
+    },
+  },
+});
+
 type SetupOpts = Partial<SetupHttpActionPageOpts> & {
   action?: HttpAction;
 };
@@ -113,17 +135,23 @@ describe("HttpActionPage", () => {
 
   describe("definition", () => {
     it("renders the saved definition with no editable field", async () => {
-      setup();
+      const action = createMockHttpAction({
+        ...TEAM_NAME,
+        http_action: {
+          ...TEAM_NAME.http_action,
+          response: { failure_when: [{ path: "ok", equals: false }] },
+        },
+      });
+      setup({ action });
 
-      expect(await screen.findByLabelText("Path")).toHaveValue(
-        "/deals/{{params.deal_id}}",
-      );
+      expect(await screen.findByLabelText("Path")).toHaveValue("/graphql");
       expect(screen.getByLabelText("Method")).toBeDisabled();
       expect(screen.getByLabelText("Body type")).toBeDisabled();
-      expect(screen.getByLabelText("JSON body")).toBeDisabled();
-      expect(screen.getByLabelText("JSON body")).toHaveTextContent(
-        '"source": "metabase"',
+      expect(screen.getByLabelText("GraphQL query")).toBeDisabled();
+      expect(screen.getByLabelText("GraphQL query")).toHaveTextContent(
+        "query Team($id: String!) {",
       );
+      expect(screen.getByLabelText("GraphQL variables")).toBeDisabled();
       getTextInputs().forEach((input) => expect(input).toBeDisabled());
       expect(
         screen.queryByRole("button", { name: /Add header/ }),
@@ -140,6 +168,12 @@ describe("HttpActionPage", () => {
       expect(
         screen.queryByRole("button", { name: /Add field/ }),
       ).not.toBeInTheDocument();
+      const failureWhen = screen.getByRole("region", { name: "Failure when" });
+      expect(within(failureWhen).getByText("ok equals false")).toBeVisible();
+      expect(
+        within(failureWhen).queryByRole("textbox"),
+      ).not.toBeInTheDocument();
+      expect(within(failureWhen).queryAllByRole("button")).toHaveLength(0);
     });
 
     it("shows the query parameters, headers, body, timeout and result fields it sets", async () => {
@@ -318,6 +352,47 @@ describe("HttpActionPage", () => {
         within(errorMessage).getByLabelText("Error message path"),
       ).toHaveValue("");
     });
+
+    it("shows the service's failure conditions while the action has none of its own", async () => {
+      setup({
+        initialRoute: "/data-studio/actions/1/response",
+        services: [
+          createMockHttpService({
+            ...CRM_SERVICE,
+            response: { failure_when: [{ path: "ok", equals: false }] },
+          }),
+        ],
+      });
+
+      const failureWhen = await screen.findByRole("region", {
+        name: "Failure when",
+      });
+      expect(
+        within(failureWhen).getByText(
+          "From the service, while the action has no conditions of its own:",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(failureWhen).getByText("ok equals false"),
+      ).toBeInTheDocument();
+    });
+
+    it("shows the GraphQL default while the action has no conditions of its own", async () => {
+      setup({
+        action: TEAM_NAME,
+        initialRoute: "/data-studio/actions/1/response",
+      });
+
+      const failureWhen = await screen.findByRole("region", {
+        name: "Failure when",
+      });
+      expect(
+        within(failureWhen).getByText(
+          "The GraphQL default, while the action has no conditions of its own:",
+        ),
+      ).toBeInTheDocument();
+      expect(within(failureWhen).queryAllByRole("button")).toHaveLength(0);
+    });
   });
 
   describe("test", () => {
@@ -332,6 +407,33 @@ describe("HttpActionPage", () => {
           { action_id: REQUEST_DISCOUNT.id, parameters: { deal_id: 5 } },
         ]),
       );
+    });
+
+    it("names a failure condition the action takes from its service", async () => {
+      setupTestActionEndpoint(
+        createMockActionTestResult({
+          error: {
+            message: "The request failed.",
+            "error-code": "failure-condition",
+            "failure-condition": { index: 0, path: "ok" },
+          },
+        }),
+      );
+      setup({
+        services: [
+          {
+            ...CRM_SERVICE,
+            response: { failure_when: [{ path: "ok", equals: false }] },
+          },
+        ],
+        initialRoute: "/data-studio/actions/1/test",
+      });
+
+      await sendTest();
+
+      expect(
+        await screen.findByText("Failed: condition 1, ok equals false"),
+      ).toBeInTheDocument();
     });
   });
 

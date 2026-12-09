@@ -117,6 +117,7 @@ describe("HttpServicePage", () => {
             success_status: [200],
             error_message: "error.message",
             result: { id: "string" },
+            failure_when: [{ path: "ok", equals: false }],
           },
         }),
       ],
@@ -159,6 +160,9 @@ describe("HttpServicePage", () => {
     expect(
       within(getRegion("Result")).getByLabelText("Field name"),
     ).toHaveValue("id");
+    expect(
+      within(getRegion("Failure when")).getByText("ok equals false"),
+    ).toBeInTheDocument();
   });
 
   it("has no save and no delete", async () => {

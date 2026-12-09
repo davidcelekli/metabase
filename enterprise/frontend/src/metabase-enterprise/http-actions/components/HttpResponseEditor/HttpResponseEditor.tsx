@@ -7,8 +7,10 @@ import type {
   HttpActionResultFieldType,
 } from "metabase-types/api";
 
-import { SHORT_INPUT_WIDTH } from "../../utils";
+import { GRAPHQL_DEFAULT_ERROR_MESSAGE, SHORT_INPUT_WIDTH } from "../../utils";
 import { FormSection, RowList } from "../HttpActionForm";
+
+import { HttpFailureWhenSection } from "./HttpFailureWhenSection";
 
 const PATH_EXAMPLES = "error.message, errors[0].text, error['detail.text']";
 
@@ -17,12 +19,15 @@ type HttpResponseEditorProps = {
   response: HttpActionResponse | null | undefined;
   /** The service's response, of which an action uses each part until it sets its own. */
   inherited?: HttpActionResponse | null;
+  /** Whether the action's request has a GraphQL body, whose defaults apply to what neither it nor its service sets. */
+  isGraphqlBody?: boolean;
 };
 
-/** How an action or a service reads the response. */
+/** How an action or a service reads the response; an action's GraphQL body sets defaults. */
 export function HttpResponseEditor({
   response,
   inherited,
+  isGraphqlBody = false,
 }: HttpResponseEditorProps) {
   const statuses = response?.success_status ?? [];
   const errorMessage = response?.error_message ?? "";
@@ -50,12 +55,19 @@ export function HttpResponseEditor({
       </FormSection>
       <FormSection
         label={t`Error message`}
-        description={t`Where the message is in an error response, which the app shows: ${PATH_EXAMPLES}. Without one, a short text response is shown as it is.`}
+        description={
+          isGraphqlBody
+            ? t`Where the message is in an error response, which the app shows: ${PATH_EXAMPLES}. Default: ${GRAPHQL_DEFAULT_ERROR_MESSAGE}`
+            : t`Where the message is in an error response, which the app shows: ${PATH_EXAMPLES}. Without one, a short text response is shown as it is.`
+        }
       >
         <TextInput
           maw={SHORT_INPUT_WIDTH}
           value={errorMessage}
-          placeholder={inherited?.error_message ?? "error.message"}
+          placeholder={
+            inherited?.error_message ??
+            (isGraphqlBody ? GRAPHQL_DEFAULT_ERROR_MESSAGE : "error.message")
+          }
           aria-label={t`Error message path`}
           disabled
         />
@@ -73,6 +85,11 @@ export function HttpResponseEditor({
           <ResultFieldList result={result} />
         )}
       </FormSection>
+      <HttpFailureWhenSection
+        failureWhen={response?.failure_when}
+        inherited={inherited?.failure_when}
+        isGraphqlBody={isGraphqlBody}
+      />
     </Stack>
   );
 }
