@@ -196,7 +196,8 @@
 (defn pull!
   "Pulls the content of `branch` of `repo` into the app DB, keeping its changes since `base-version` unless `force?`,
   and stops when the kept changes depend on content the pull removes; a pull that keeps them reads no documents when
-  the tip of the branch is `base-version`."
+  the tip of the branch is `base-version`. It first creates the built-in rows the app DB lacks, such as the Library,
+  even when it reads no documents."
   [repo branch base-version {:keys [force?] :as options}]
   (remote-sync/ensure-built-ins!)
   (let [tip (fetch-tip! repo branch)]

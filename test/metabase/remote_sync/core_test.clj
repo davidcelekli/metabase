@@ -81,7 +81,7 @@
         (testing "a collection below the Library is synced and not built-in"
           (is (synced? :model/Collection (:id folder)))
           (is (not (built-in? :model/Collection (:id folder)))))
-        (testing "the content of the Library's root collections and of the collections below them is synced"
+        (testing "a card in Metrics and a card in a collection below Metrics are synced"
           (is (synced? :model/Card (:id in-root)))
           (is (synced? :model/Card (:id in-folder))))))))
 

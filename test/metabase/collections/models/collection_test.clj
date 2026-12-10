@@ -2192,7 +2192,7 @@
           library #(t2/select-fn->fn :entity_id (juxt :name :location :is_remote_synced) :model/Collection
                                      :entity_id [:in ["librarylibrarylibrary" "librarylibrarydatadat"
                                                       "librarylibrarymetrics" "librarylibrarydashbrd"]])]
-      (testing "an instance without a Library gets the remote-synced Library with its Data and Metrics"
+      (testing "an instance without a Library gets the Library, Data and Metrics, each with `is_remote_synced` set"
         (ensure!)
         (let [children (str "/" (t2/select-one-pk :model/Collection :entity_id "librarylibrarylibrary") "/")]
           (is (= {"librarylibrarylibrary" ["Library" "/" true]

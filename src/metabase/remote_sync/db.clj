@@ -22,9 +22,9 @@
     all-rows-filter-clause))
 
 (mu/defn built-in-filter-clause :- [:fn vector?]
-  "The HoneySQL where-clause over the columns of `model`'s table, aliased `alias`, selecting the rows every instance has
-  with the same entity id: those that its synced filter clause selects only with `:include-built-in?`. It is never
-  null, so its negation selects the other rows."
+  "The HoneySQL where-clause over the columns of `model`'s table, aliased `alias`, selecting `model`'s built-in rows:
+  those that `model`'s synced filter clause selects only with `:include-built-in?`. It is never null, so its negation
+  selects the other rows."
   [model :- :keyword
    alias :- :keyword]
   [:and

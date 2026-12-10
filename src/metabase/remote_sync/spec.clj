@@ -7,8 +7,8 @@
   their collection and its ancestors; and, all optional, `:name`, a fn of an exported entity returning its name for
   people, `:name` by default; `:synced-filter-clause`, a fn of a table alias and the
   `::metabase.remote-sync.schema/synced-filter-opts` returning the HoneySQL where-clause over the columns of the
-  model's table, so aliased, selecting the rows it syncs, all of them by default; and `:ensure-built-ins`, a fn of no
-  arguments creating those of the built-in rows, which the main app's migrations create, that the remote sync worktree
-  this thread works in lacks."
+  model's table, so aliased, selecting the rows it syncs, all of them by default, and with `:include-built-in?` its
+  built-in rows too; and `:ensure-built-ins`, a fn of no arguments that creates the rows every worktree needs, the
+  built-in rows among them, when the remote sync worktree this thread works in lacks them."
   {:arglists '([model])}
   identity)

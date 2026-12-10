@@ -119,7 +119,7 @@
             (is (= "Renamed remotely" (t2/select-one-fn :name :model/Card :id (:id card))))
             (is (not (t2/exists? :model/Card :id (:id gone))))))))))
 
-(deftest pull-into-instance-without-library-test
+(deftest pull-into-worktree-without-library-test
   (remote-sync.tu/with-repository [url]
     (remote-sync.tu/with-remote-sync [url :read-write]
       (mt/with-model-cleanup [:model/Card :model/Collection]
@@ -132,13 +132,13 @@
           (mt/with-temp [:model/Card in-root   {:name "Root metric" :type :metric :collection_id (:id metrics) :dataset_query query}
                          :model/Card in-folder {:name "Folder metric" :type :metric :collection_id (:id folder) :dataset_query query}]
             (let [{v1 :version} (remote-sync.tu/push! url nil)]
-              (testing "a push commits the content of the Library without its root collections"
+              (testing "a push commits the content of the Library without the Library and Metrics collections"
                 (is (nil? (remote-sync.tu/entity-path! url "main" library)))
                 (is (nil? (remote-sync.tu/entity-path! url "main" metrics)))
                 (is (every? #(some? (remote-sync.tu/entity-path! url "main" %)) [folder in-root in-folder])))
               (worktree.tu/with-worktree [worktree-id]
                 (mdb/with-worktree-scope worktree-id
-                  (testing "a pull into an instance without a Library creates the Library and loads the content into it"
+                  (testing "a pull into a worktree without a Library creates the Library and loads the content into it"
                     (collection/delete-collections! [(:id (collection/library-collection))])
                     (is (=? {:status :success :outcome {:kind "pulled"}} (remote-sync.tu/pull! url nil)))
                     (let [eid->collection (t2/select-fn->fn :entity_id identity :model/Collection
@@ -154,7 +154,7 @@
                       (is (=? {:collection_id metrics-id} (t2/select-one :model/Card :entity_id (:entity_id in-root))))
                       (is (=? {:collection_id (get-in eid->collection [(:entity_id folder) :id])}
                               (t2/select-one :model/Card :entity_id (:entity_id in-folder))))))
-                  (testing "the pulled instance has no local changes"
+                  (testing "the pulled worktree has no local changes"
                     (is (= [] (remote-sync.tu/local-changes! url v1)))))))))))))
 
 (deftest forced-pull-without-changes-reports-no-changes-test

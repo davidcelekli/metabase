@@ -139,7 +139,7 @@
             (is (= [false] @lookups))))))))
 
 (deftest read-only-setup-replaces-library-content-with-branch-test
-  (testing "read-only setup from branch without Library removes the Library's content and keeps its built-in collections"
+  (testing "read-only setup from a branch without a Library keeps the Library and Metrics and removes their content"
     (remote-sync.tu/with-repository [url]
       (mt/with-model-cleanup [:model/Card :model/Collection :model/RemoteSyncTask]
         (mt/with-additional-premium-features #{:remote-sync :library}
@@ -167,7 +167,7 @@
     (mt/with-model-cleanup [:model/Collection :model/RemoteSyncTask]
       (mt/with-additional-premium-features #{:remote-sync :library}
         (mt/with-temporary-setting-values [git-sync-url nil git-sync-token nil git-sync-branch nil git-sync-type nil]
-          (testing "setting up remote sync with no Library and no collections of its own leaves nothing dirty"
+          (testing "setting up remote sync where there is no Library and no synced collection leaves nothing dirty"
             (is (= {:success true}
                    (mt/user-http-request :crowberto :put 200 "ee/remote-sync/settings"
                                          {:git-sync-url url :git-sync-type "read-write"})))

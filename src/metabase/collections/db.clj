@@ -18,8 +18,8 @@
 
 (mu/defn synced-collections-clause :- [:fn vector?]
   "The clause over the Collection table aliased `alias` selecting the collections remote sync syncs: the synced
-  top-level ones with their descendants, and those of the `always-synced` namespaces, but the built-in ones with the
-  `built-in-entity-ids`."
+  top-level ones with their descendants and those of the `always-synced` namespaces, all but those with the
+  `built-in-entity-ids` unless `opts` include them."
   [always-synced       :- [:sequential :keyword]
    built-in-entity-ids :- [:sequential :string]
    alias               :- :keyword

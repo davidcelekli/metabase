@@ -202,7 +202,8 @@
           parse-long))
 
 (defn- clearable-remote-synced-collection-locations
-  "The `:id` and `:location` of every remote-synced Collection but the Library and what is in it, which always sync."
+  "The `:id` and `:location` of every remote-synced Collection but the Library and what is in it, whose content always
+  syncs."
   []
   (let [library-id (:id (library-collection))]
     (remove (fn [{:keys [id location]}]
@@ -304,8 +305,8 @@
     library))
 
 (defn- ensure-library-collection!
-  "Create the Library collection of the remote sync worktree this thread works in, with its Data and Metrics
-  collections, unless it has one, retrying once after a concurrent call created it."
+  "Create the Library, with its Data and Metrics collections, in the remote sync worktree this thread works in unless
+  the worktree has a Library, retrying once after a concurrent call created one."
   []
   (mdb/with-conflict-retry
     (t2/with-transaction [_conn]

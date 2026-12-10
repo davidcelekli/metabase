@@ -14,7 +14,7 @@
 (set! *warn-on-reflection* true)
 
 (defn- built-in-keys
-  "Those of the `[model ref]` keys `ks` of rows every instance has with the same entity id."
+  "Those of the `[model ref]` keys `ks` of built-in rows."
   [ks]
   (into #{}
         (mapcat (fn [[model model-keys]]
@@ -24,8 +24,8 @@
         (group-by first ks)))
 
 (defn missing-dependencies
-  "For people, what the entities of `docs` depend on that is of a synced model but not among `docs` nor on every
-  instance, keeping only the dependencies `dependency?` holds for, of the entities `referrer?` holds for, which must be
+  "For people, what the entities of `docs` depend on that is of a synced model but not among `docs` nor built-in,
+  keeping only the dependencies `dependency?` holds for, of the entities `referrer?` holds for, which must be
   loaded."
   ([docs]
    (missing-dependencies docs (constantly true) (constantly true)))
@@ -47,7 +47,7 @@
             (if (sequential? ref) (str/join "." ref) ref))))))
 
 (defn- unsynced-rows
-  "The rows of `model` with the primary keys `pks` that not every instance has, by primary key."
+  "The rows of `model` with the primary keys `pks` that are not built-in, by primary key."
   [model pks]
   (let [pk (first (t2/primary-keys model))]
     (into {}
@@ -55,7 +55,7 @@
           (remote-sync.db/rows-not-built-in model pks))))
 
 (defn unsynced-dependencies
-  "The `{:model :row :used-by}` of each row of a synced model that isn't synced nor on every instance, yet synced rows
+  "The `{:model :row :used-by}` of each row of a synced model that is neither synced nor built-in, yet synced rows
   depend on, `:used-by` holding the `[model row]` of the rows of exported models that depend on it."
   []
   (let [synced  (into {}

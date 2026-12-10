@@ -38,7 +38,7 @@
                    :where (remote-sync/synced-filter-clause model :entity nil)}))
 
 (mu/defn built-in-entity-ids :- [:set :string]
-  "Those of the `entity-ids` of rows of `model` that every instance has."
+  "Those of the `entity-ids` of the built-in rows of `model`."
   [model      :- :keyword
    entity-ids :- [:sequential :string]]
   (into #{}
@@ -51,7 +51,7 @@
                             entity-ids)))
 
 (mu/defn rows-not-built-in
-  "The rows of `model` with the primary keys `pks` that not every instance has."
+  "The rows of `model` with the primary keys `pks` that are not built-in."
   [model :- :keyword
    pks   :- [:sequential [:or :int :string]]]
   (let [pk (u/qualified-key :row (first (t2/primary-keys model)))]
