@@ -91,7 +91,7 @@
             (let [remaining (- batch-size (reduce + (map count (vals taken))))
                   statuses  (when (pos? remaining)
                               (models.analysis-finding-status/take-pending-analysis-finding-statuses!
-                               entity-type remaining models.analysis-finding/*current-analysis-finding-version*
+                               entity-type remaining (models.analysis-finding/analysis-version entity-type)
                                models.dependency/current-dependency-analysis-version opts))]
               (cond-> taken
                 (seq statuses) (assoc entity-type statuses))))
@@ -125,8 +125,17 @@
     (models.analysis-finding-status/clear-analysis-finding-statuses!
      entity-type
      (into {} (map (fn [id] [id (stale id)])) (keys analyses))
-     models.analysis-finding/*current-analysis-finding-version*))
+     (models.analysis-finding/analysis-version entity-type)))
   nil)
+
+(mu/defn- analysis-hydrated :- [:sequential :map]
+  "The rows `entities` of `entity-type` with what their analysis reads, loaded in bulk by the `:analysis-hydrate` of
+  their spec, when it has one."
+  [entity-type :- ::deps.dependency-types/dependency-types
+   entities    :- [:sequential :map]]
+  (if-let [hydrate (:analysis-hydrate (dependencies/entity-spec entity-type))]
+    (vec (hydrate (vec entities)))
+    (vec entities)))
 
 (mu/defn analyze-batch! :- nat-int?
   "Analyze up to `batch-size` analyzable entities whose AnalysisFindingStatus counts a write, is missing or is
@@ -149,6 +158,7 @@
                                                                                 (name entity-type) entity-id (ex-message e))
                                                                     (record-failed-finding! entity-type entity-id e)
                                                                     (record-analysis-failure! entity-type entity-id)))
+                      entities (analysis-hydrated entity-type entities)
                       analyses (into {}
                                      (task.util/keep-in-parallel
                                       (:threads opts 1)

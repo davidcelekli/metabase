@@ -712,6 +712,14 @@
    entity-ids  :- [:set ms/PositiveInt]]
   (mark-dependents-stale! :model/AnalysisFindingStatus entity-type entity-ids))
 
+(mu/defn mark-dependents-of-type-analysis-finding-statuses-stale!
+  "Mark the AnalysisFindingStatuses of the entities of `dependent-type` directly depending on the entities
+  `entity-type` `entity-ids` stale."
+  [dependent-type :- ::dependencies.schema/entity-type
+   entity-type    :- ::dependencies.schema/entity-type
+   entity-ids     :- [:set ms/PositiveInt]]
+  (mark-dependents-stale! :model/AnalysisFindingStatus entity-type entity-ids dependent-type nil))
+
 (mu/defn- current-dependencies-clause
   "Whether the dependency status of the entity of `entity-type` with `id-field` is current for the dependency logic of
   `dependency-version`, as Honey SQL."
@@ -726,11 +734,17 @@
                                       [:= :ds.stale 0]
                                       [:= :ds.analysis_version dependency-version]]}])
 
-;; A transform has no `archived` column, and a segment lives under its table rather than in a collection.
+;; A transform has no `archived` column, a segment lives under its table rather than in a collection, and a saved
+;; test has neither.
 (def ^:private reported-entity-columns
-  {:card      {:archived? true,  :collection? true}
-   :transform {:archived? false, :collection? true}
-   :segment   {:archived? true,  :collection? false}})
+  {:card           {:archived? true,  :collection? true}
+   :transform      {:archived? false, :collection? true}
+   :segment        {:archived? true,  :collection? false}
+   :transform-test {:archived? false, :collection? false}
+   :card-test      {:archived? false, :collection? false}
+   :segment-test   {:archived? false, :collection? false}
+   :measure-test   {:archived? false, :collection? false}
+   :action-test    {:archived? false, :collection? false}})
 
 (mu/defn- reported-clause
   "Whether the entity of `entity-type` in the table aliased `table-alias` is neither archived nor internal content, as
@@ -774,7 +788,7 @@
 
 (mu/defn- pending-statuses :- [:sequential ::dependencies.schema/pending-status]
   "Up to `batch-size` entities of `entity-type` without a status in `status-model`, or whose status the job has not
-  given up on and that counts a write or records a version of the job's logic below `current-version`, those last,
+  given up on and that counts a write or records a version of the job's logic other than `current-version`, those last,
   with their `stale` counts, nil without a status; `user-mbql-only?` narrows cards to MBQL ones that Metabase did not create itself, and `dependency-version`
   to the entities whose dependencies are current. `reported-only?` narrows them to the ones that are neither archived
   nor internal content, `depended-on-only?` to the ones that an entity the analysis checks depends on, directly
@@ -787,7 +801,9 @@
    :- ::pending-statuses-opts]
   (let [table-name (t2/table-name (dependencies/entity-model entity-type))
         id-field   (u/qualified-key table-name :id)
-        outdated   [:< :status.analysis_version current-version]]
+        ;; Not `<`: the version of an analysis can go back, as that of saved tests does when the token loses their
+        ;; premium feature.
+        outdated   [:not= :status.analysis_version current-version]]
     (mapv #(select-keys % [:entity_id :stale])
           (t2/query
            {:select    [[id-field :entity_id] [:status.stale :stale]]
@@ -1023,7 +1039,7 @@
 
 (mu/defn take-pending-analysis-finding-statuses! :- [:sequential ::dependencies.schema/pending-status]
   "Up to `batch-size` entities of the type `entity-type` without an AnalysisFindingStatus, or whose status counts a
-  write or records an analysis below `current-version`, and whose dependencies the analysis of `dependency-version`
+  write or records an analysis other than `current-version`, and whose dependencies the analysis of `dependency-version`
   computed, outdated ones last, with the `stale` count the job clears afterwards."
   [entity-type        :- ::deps.dependency-types/dependency-types
    batch-size         :- ms/PositiveInt

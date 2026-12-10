@@ -108,7 +108,7 @@
   `entity-id` is current."
   [entity-type entity-id]
   (record-status-processed! :model/AnalysisFindingStatus entity-type entity-id
-                            models.analysis-finding/*current-analysis-finding-version*))
+                            (models.analysis-finding/analysis-version entity-type)))
 
 (defn do-with-immediate-hook-writes
   "Run `thunk` with the work the dependency hooks defer until commit done at once, since a test's transaction never

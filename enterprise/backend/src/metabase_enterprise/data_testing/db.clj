@@ -154,6 +154,18 @@
    opts  :- ::remote-sync.schema/synced-filter-opts]
   (remote-sync/synced-fk-clause alias :measure_id :model/Measure opts))
 
+(mu/defn card-types-of-card-tests :- [:map-of ms/PositiveInt :keyword]
+  "The type of the Card of each CardTest with an id in `card-test-ids`, by the CardTest's id."
+  [card-test-ids :- [:sequential ms/PositiveInt]]
+  (app-db/select-batched-map
+   #(into {}
+          (map (juxt :id (comp keyword :type)))
+          (t2/query {:select [:card_test.id :report_card.type]
+                     :from   [:card_test]
+                     :join   [:report_card [:= :report_card.id :card_test.card_id]]
+                     :where  [:in :card_test.id %]}))
+   card-test-ids))
+
 (mu/defn transform-tests :- [:sequential ::data-testing.schema/transform-test]
   "The TransformTests in name order, only those of the Transform with `:transform-id` when it is given."
   [{:keys [transform-id]} :- [:map {:closed true}
@@ -750,11 +762,6 @@
   "The Transforms with `transform-ids`."
   [transform-ids :- [:sequential ::lib.schema.id/transform]]
   (app-db/select-batched #(t2/select :model/Transform :id [:in %]) transform-ids))
-
-(mu/defn database-exists?
-  "Whether a Database with `database-id` exists."
-  [database-id :- ::lib.schema.id/database]
-  (t2/exists? :model/Database :id database-id))
 
 (mu/defn active-table-exists?
   "Whether a Table with `table-id` exists and is active. Sync marks a Table inactive when its table is dropped."

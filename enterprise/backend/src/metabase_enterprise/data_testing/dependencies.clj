@@ -2,6 +2,7 @@
   "The dependencies specs of the saved-test models. A saved test depends on its subject, on the tables that its inputs
   stand in for, on the test fixtures that its inputs name, and on what the SQL of its `:sql` inputs reads."
   (:require
+   [metabase-enterprise.data-testing.analysis :as data-testing.analysis]
    [metabase-enterprise.data-testing.db :as data-testing.db]
    [metabase-enterprise.data-testing.fixture :as data-testing.fixture]
    [metabase-enterprise.data-testing.schema :as data-testing.schema]
@@ -169,18 +170,42 @@
   [database-ids :- [:sequential ::lib.schema.id/database]]
   (into [] (map :id) (queries/card-ids-for-databases-reducible database-ids)))
 
+(def ^:private subject-analysis-columns
+  "The columns of a subject, by test type, whose update can change whether its tests could run, beyond what its
+  output columns mark. Any update of a subject written with its parts, such as an action, counts."
+  {;; what the tests compile, whose change can leave the card's result columns as they were
+   :card      #{:dataset_query :archived}
+   ;; what the tests compile and name the output by
+   :transform #{:source :target}
+   :segment   #{:archived}
+   :measure   #{:archived}
+   :action    #{:archived}})
+
+(mu/defn- card-test-usage-groups :- [:map-of ms/PositiveInt [:enum :question-test :model-test :metric-test]]
+  "The group each CardTest with an id in `card-test-ids` counts under among the dependents of what it depends on: the
+  type of its Card, so that a question's, a model's and a metric's tests count apart."
+  [card-test-ids :- [:sequential ms/PositiveInt]]
+  (update-vals (data-testing.db/card-types-of-card-tests card-test-ids) #(keyword (str (name %) "-test"))))
+
 (mu/defn saved-test-spec :- dependencies/Spec
   "The dependencies spec of the saved-test model `model`, whose saved-test spec is `test-spec`."
   [model                                                                              :- :keyword
    {:keys [test-type subject-key database-columns database-columns-via] :as test-spec} :- :map]
-  {:type                    (test-type->entity-type test-type)
-   :dependent-only?         true
-   :counts-as-use-of        #{:test-fixture}
-   :subject-hydration-key   test-type
-   :items                   #(items model test-spec %)
-   :hydrate                 #(hydrate test-spec %)
-   :dependencies            saved-test-dependencies
-   :dependency-columns      #{subject-key :inputs}
-   :dependency-columns-of   {test-type database-columns}
-   :dependency-columns-via  (update-vals (or database-columns-via {}) (fn [columns] {:via test-type :columns columns}))
-   :reads-default-schema-of #(saved-tests-on-databases model test-spec %)})
+  (cond-> {:type                    (test-type->entity-type test-type)
+           :dependent-only?         true
+           :counts-as-use-of        #{:test-fixture}
+           :subject-hydration-key   test-type
+           :items                   #(items model test-spec %)
+           :hydrate                 #(hydrate test-spec %)
+           :dependencies            saved-test-dependencies
+           :analysis-hydrate        #(data-testing.analysis/with-subjects test-spec %)
+           :analysis                #(data-testing.analysis/analysis test-spec %)
+           :analysis-version        data-testing.analysis/analysis-version
+           :dependency-columns      #{subject-key :inputs}
+           :analysis-columns        (cond-> #{subject-key :inputs :expectations :now}
+                                      (= :action test-type) (conj :parameters))
+           :dependency-columns-of   {test-type database-columns}
+           :analysis-columns-of     {test-type (subject-analysis-columns test-type)}
+           :dependency-columns-via  (update-vals (or database-columns-via {}) (fn [columns] {:via test-type :columns columns}))
+           :reads-default-schema-of #(saved-tests-on-databases model test-spec %)}
+    (= :card test-type) (assoc :usage-groups card-test-usage-groups)))
