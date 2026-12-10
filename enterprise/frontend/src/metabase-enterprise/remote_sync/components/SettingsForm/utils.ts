@@ -48,6 +48,9 @@ export function getInitialValues(
       ? Boolean(settings["git-sync-auto-import"])
       : true,
     protectMainBranch: Boolean(settings["git-sync-branch-read-only"]),
+    markOfficial: settings["git-sync-enabled"]
+      ? Boolean(settings["git-sync-mark-official"])
+      : true,
     collectionIds: Object.fromEntries(
       collections.map((collection) => [
         collection.id,
@@ -89,6 +92,7 @@ export function getSettingsRequest(
       "git-sync-auto-import": values.autoImport,
       "git-sync-branch-read-only":
         values.type === "read-write" && values.protectMainBranch,
+      "git-sync-mark-official": values.markOfficial,
       collections: canChangeSyncedCollections(
         values.type,
         values.protectMainBranch,
@@ -99,6 +103,7 @@ export function getSettingsRequest(
     .with("folder", () => ({
       "git-sync-url": values.url,
       "git-sync-auto-import": values.autoImport,
+      "git-sync-mark-official": values.markOfficial,
     }))
     .exhaustive();
 }
