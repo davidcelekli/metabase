@@ -1560,7 +1560,7 @@
   logger
   {:team "Gadget"
    :api  #{metabase.logger.core metabase.logger.init}
-   :uses #{util.classloader util.config}}
+   :uses #{global-system util.classloader util.config}}
 
   logger.rest
   {:team "Gadget"
@@ -3264,6 +3264,7 @@
    :uses #{api
            app-db
            lib.schema
+           logger
            models
            permissions
            premium-features
@@ -4696,10 +4697,14 @@
    :uses #{api
            api-scope
            app-db
+           channel
            driver
            global-system
+           logger
            metabot
+           notification
            premium-features
+           pulse
            queries
            task.history
            util
