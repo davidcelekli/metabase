@@ -136,7 +136,7 @@
                (query-like-source-ids join upstream-source-card-id upstream-in-sandbox?))))))
 
 (defn- query-like-source-ids
-  "Recurse into a query-like — an outer query, a CTE body, a set-op branch, or a join — collecting the source IDs
+  "Recurse into a query-like — an outer query, a CTE body, a set-operation branch, or a join — collecting the source IDs
   reachable from its `:ctes`, its `:set-operation :branches`, and its `:stages` (with their joins)."
   [query-like parent-source-card-id in-sandbox?]
   (apply merge-with merge-source-ids
