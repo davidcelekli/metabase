@@ -33,6 +33,10 @@ summary: Breaking changes to the Metabase API, listed by release.
     ranges of tables that it describes in full, and each of its entries has a `hash`.
   - `POST /api/warehouse/metadata/apply` returns `more` and `progress` in place of `next`.
 
+- Where synced content is read-only, `POST /api/collection` returns `403 Forbidden` for a collection at the root of
+  the `transforms`, `snippets`, `data-actions` and `data-apps` namespaces, and `GET /api/collection/root` returns
+  `can_write` `false` for these namespaces.
+
 ## Metabase 0.66.0
 
 - `GET /api/search` with `verified=true` needs the Content verification feature, and returns `402 Payment Required`
