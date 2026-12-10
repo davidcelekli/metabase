@@ -5,7 +5,6 @@
    question."
   (:require
    [clojure.string :as str]
-   [metabase.agent-api.query-guards :as query-guards]
    [metabase.api.common :as api]
    [metabase.channel.urls :as channel.urls]
    [metabase.collections.models.collection :as collection]
@@ -13,6 +12,7 @@
    [metabase.lib.core :as lib]
    [metabase.lib.schema.common :as lib.schema.common]
    [metabase.mcp.db :as mcp.db]
+   [metabase.mcp.query-guards :as query-guards]
    [metabase.mcp.scope :as mcp.scope]
    [metabase.mcp.v2.common :as common]
    [metabase.mcp.v2.message :as message]
