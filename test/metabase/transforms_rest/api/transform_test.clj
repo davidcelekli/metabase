@@ -563,30 +563,23 @@
  (deftest run-transform-permission-test
    (mt/with-premium-features #{:advanced-permissions :transforms-basic :hosting}
      (mt/test-drivers (mt/normal-drivers-with-feature :transforms/table)
-       (testing "POST /transform/:id/run requires the transforms permission on the target database"
+       (testing "POST /transform/:id/run requires only read permission, not write"
          (mt/dataset transforms-dataset/transforms-test
            (mt/with-data-analyst-role! (mt/user->id :lucky)
              (with-transform-cleanup! [table-name "test_read_run"]
                (mt/with-temp [:model/Transform transform {:name   "Test Read Run Transform"
                                                           :source {:type  :query
                                                                    :query (make-query "Gadget")}
-                                                          :target {:type     "table"
-                                                                   :schema   (get-test-schema)
-                                                                   :name     table-name
-                                                                   :database (mt/id)}}]
-                 (testing "without that permission, the transform reads as not runnable and running it is refused"
-                   (mt/with-db-perms-for-group! (perms-group/all-users) (mt/id) {:perms/transforms :no}
-                     (is (=? {:can_run false}
-                             (mt/user-http-request :lucky :get 200 (format "transform/%d" (:id transform)))))
-                     (mt/user-http-request :lucky :post 403 (format "transform/%d/run" (:id transform)))
-                     (is (not (t2/exists? :model/TransformRun :transform_id (:id transform))))))
-                 (testing "with that permission, running the transform succeeds"
-                   (with-transform-db-perms!
-                     (is (=? {:can_run true}
-                             (mt/user-http-request :lucky :get 200 (format "transform/%d" (:id transform)))))
-                     (is (= "Transform run started"
-                            (:message (mt/user-http-request :lucky :post 202
-                                                            (format "transform/%d/run" (:id transform)))))))))))))))))
+                                                          :target {:type   "table"
+                                                                   :schema (get-test-schema)
+                                                                   :name   table-name}}]
+                 (testing "modifying the transform is forbidden (no write permission)"
+                   (mt/user-http-request :lucky :put 403 (format "transform/%d" (:id transform))
+                                         {:name "Renamed"}))
+                 (testing "running the transform succeeds (only read permission required)"
+                   (is (= "Transform run started"
+                          (:message (mt/user-http-request :lucky :post 202
+                                                          (format "transform/%d/run" (:id transform))))))))))))))))
 
 (deftest list-transforms-test
   (mt/with-premium-features #{:advanced-permissions :transforms-basic :hosting}
@@ -2377,13 +2370,16 @@
                     :model/Collection {subfolder-id :id} {:name      "Subfolder"
                                                           :namespace :transforms
                                                           :location  (format "/%d/" folder-id)}
-                    :model/Transform  {transform-id :id} {:collection_id subfolder-id}]
+                    :model/Transform  {transform-id :id} {:collection_id subfolder-id
+                                                          :source        {:type          :python
+                                                                          :source-tables []
+                                                                          :body          "print(1)"}}]
        (let [url (format "transform/collection/%d" folder-id)]
          (testing "a user who is not a data analyst cannot delete the folder"
            (mt/user-http-request :rasta :delete 403 url)
            (is (t2/exists? :model/Transform :id transform-id)))
          (mt/with-data-analyst-role! (mt/user->id :lucky)
-           (testing "an analyst without transforms permission on the database cannot delete the folder"
+           (testing "an analyst cannot delete the folder while Python transforms are unavailable"
              (mt/user-http-request :lucky :delete 403 url)
              (is (t2/exists? :model/Collection :id subfolder-id))
              (is (t2/exists? :model/Transform :id transform-id))
@@ -2393,8 +2389,8 @@
                         :model    "Transform"
                         :model_id transform-id}
                        (mt/latest-audit-log-entry :write-permission-failure transform-id)))))
-           (with-transform-db-perms!
-             (testing "with transforms permission the analyst can delete the folder"
+           (mt/with-premium-features #{:advanced-permissions :transforms-basic :transforms-python :hosting :audit-app}
+             (testing "once Python transforms are available the analyst can delete the folder"
                (mt/user-http-request :lucky :delete 204 url)
                (is (false? (t2/exists? :model/Collection :id [:in [folder-id subfolder-id]])))
                (is (false? (t2/exists? :model/Transform :id transform-id)))))))))))
