@@ -604,6 +604,7 @@
            events
            formatter
            geojson
+           global-system
            lib
            lib.be
            lib.schema
