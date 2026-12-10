@@ -1,18 +1,51 @@
 (ns metabase-enterprise.metabot.doctor.profile-test
   (:require
+   [clojure.java.io :as io]
+   [clojure.string :as str]
    [clojure.test :refer :all]
+   [metabase-enterprise.metabot.doctor.docs :as doctor.docs]
    [metabase-enterprise.metabot.doctor.profile]
    [metabase.api-scope.core :as api-scope]
    [metabase.api.common :as api]
    [metabase.metabot.agent.profiles :as profiles]
+   [metabase.metabot.agent.prompts :as prompts]
    [metabase.metabot.scope :as scope]
+   [metabase.metabot.skills :as skills]
    [metabase.metabot.test-util :as mut]
    [metabase.metabot.usage :as metabot.usage]
    [metabase.test :as mt]
    [toucan2.core :as t2]))
 
+(def ^:private doctor-dir "metabase_enterprise/metabot/doctor")
+
+(deftest doctor-profile-files-test
+  (testing "the prompt and the skills are files in the doctor's own directory"
+    (let [{:keys [prompt-resource skill-dir]} (profiles/get-profile :doctor)]
+      (is (= (str doctor-dir "/prompt.selmer") prompt-resource))
+      (is (= (str doctor-dir "/skills") skill-dir))
+      (is (some? (io/resource prompt-resource))))))
+
+(defn- render-doctor-prompt [per-request-context]
+  (binding [scope/*current-user-scope*              api-scope/unrestricted
+            scope/*current-user-metabot-permissions* scope/all-yes-permissions]
+    (prompts/build-system-message-content (profiles/get-profile :doctor) per-request-context {} [])))
+
+(deftest doctor-prompt-is-cacheable-test
+  (testing "the doctor prompt is not in `metabot/prompts/system/`, so it gets the checks of the templates there here"
+    (let [template (slurp (io/resource (str doctor-dir "/prompt.selmer")))]
+      (testing "it renders, and does not change with per-request values"
+        (let [a (render-doctor-prompt {:current_time "2026-01-01T00:00:00Z" :current_user_info "User: Alice"
+                                       :viewing_context "dashboard 1" :recent_views "card 1"})
+              b (render-doctor-prompt {:current_time "2026-12-31T23:59:59Z" :current_user_info "User: Bob"
+                                       :viewing_context "dashboard 2" :recent_views "card 2"})]
+          (is (str/includes? a "You change nothing on this instance"))
+          (is (= a b))))
+      (testing "it references no per-request variables and has no cache breakpoint"
+        (doseq [pattern [#"current_time" #"current_user_info" #"viewing_context" #"recent_views"
+                         #"first_day_of_week" #"sql_dialect" #"<<<METABOT_CACHE_BREAKPOINT>>>"]]
+          (is (not (re-find pattern template)) (str pattern)))))))
+
 (deftest doctor-profile-needs-the-metabot-doctor-feature-test
-  (is (= "doctor.selmer" (:prompt-template (profiles/get-profile :doctor))))
   (testing "with the :metabot-doctor token feature, the doctor is available"
     (mt/with-premium-features #{:metabot-doctor}
       (is (profiles/profile-available? :doctor))))
@@ -31,11 +64,44 @@
 (deftest ^:parallel doctor-tools-need-a-superuser-scope-test
   (testing "a superuser's unrestricted scope set gets the doctor's tools"
     (binding [scope/*current-user-scope* api-scope/unrestricted]
-      (is (= #{"instance_status"}
+      (is (= #{"instance_status" "database_overview" "database_status" "check_database_connection" "question_status"
+               "read_resource" "search" "search_docs" "read_doc" "load_skill"}
              (set (keys (profiles/get-tools-for-profile :doctor #{})))))))
-  (testing "no Metabot permission grants the doctor scope"
+  (testing "no Metabot permission grants the doctor scope, so only the shared `read_resource` and `search` stay"
     (binding [scope/*current-user-scope* (scope/user-metabot-perms->scopes scope/all-yes-permissions)]
-      (is (empty? (profiles/get-tools-for-profile :doctor #{}))))))
+      (is (= #{"read_resource" "search" "load_skill"}
+             (set (keys (profiles/get-tools-for-profile :doctor #{}))))))))
+
+(defn- catalog-ids
+  "The ids of the skills in the catalog of `profile-id` for the current user."
+  [profile-id]
+  (let [profile (profiles/get-profile profile-id)]
+    (set (map :id (:catalog (skills/build-skill-manifest profile (keys (profiles/profile->tools profile #{})) #{}))))))
+
+(deftest doctor-skills-test
+  (binding [scope/*current-user-scope* api-scope/unrestricted]
+    (testing "the doctor's catalog has the database troubleshooting skills"
+      (is (= #{"read-resource" "troubleshoot-db-connection" "troubleshoot-sync-scan"}
+             (catalog-ids :doctor))))
+    (testing "other profiles do not get them"
+      (is (not-any? #{"troubleshoot-db-connection" "troubleshoot-sync-scan"}
+                    (catalog-ids :internal))))
+    (testing "they are restricted to the doctor, also for a profile that has `database_status`"
+      (is (= [:doctor] (:profiles (skills/get-skill :troubleshoot-db-connection))))
+      (is (= [:doctor] (:profiles (skills/get-skill :troubleshoot-sync-scan))))
+      (is (not-any? #{:troubleshoot-db-connection :troubleshoot-sync-scan}
+                    (map :id (skills/skills-for-profile {:name :internal} ["database_status"])))))))
+
+(deftest doctor-skill-docs-pages-test
+  (testing "each docs page that a doctor skill lists is a page of the docs, and each `#anchor` is a section of it"
+    (let [pages (for [skill   (skills/all-skills)
+                      :when   (= [:doctor] (:profiles skill))
+                      [_ page] (re-seq #"(?m)^- ([\w./-]+\.md(?:#[\w-]+)?)\s*$" (:body skill))]
+                  [(:id skill) page])]
+      (is (seq pages))
+      (doseq [[id page] pages]
+        (is (some? (:text (doctor.docs/read-doc page)))
+            (str id ": " page))))))
 
 (deftest doctor-profile-needs-a-superuser-test
   (mt/with-premium-features #{:metabot-doctor}
