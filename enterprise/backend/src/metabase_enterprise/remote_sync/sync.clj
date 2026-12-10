@@ -8,6 +8,7 @@
    [metabase-enterprise.remote-sync.dependencies :as remote-sync.dependencies]
    [metabase-enterprise.remote-sync.merge :as remote-sync.merge]
    [metabase-enterprise.remote-sync.protocol :as protocol]
+   [metabase.remote-sync.core :as remote-sync]
    [metabase.serialization.core :as serialization]
    [metabase.util.i18n :refer [tru]]))
 
@@ -197,6 +198,7 @@
   and stops when the kept changes depend on content the pull removes; a pull that keeps them reads no documents when
   the tip of the branch is `base-version`."
   [repo branch base-version {:keys [force?] :as options}]
+  (remote-sync/ensure-built-ins!)
   (let [tip (fetch-tip! repo branch)]
     (if (and (= tip base-version) (not force?))
       {:status  :success

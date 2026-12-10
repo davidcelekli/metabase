@@ -1,6 +1,7 @@
 (ns metabase.remote-sync.core-test
   (:require
    [clojure.test :refer :all]
+   [metabase.collections.models.collection :as collection]
    [metabase.config.core :as config]
    [metabase.lib-be.core :as lib-be]
    [metabase.lib.core :as lib]
@@ -16,6 +17,12 @@
   [model pk]
   (let [pk-column (first (t2/primary-keys model))]
     (t2/exists? model {:where [:and [:= pk-column pk] [:in pk-column (remote-sync/synced-ids-clause model nil)]]})))
+
+(defn- built-in?
+  "Whether the row of `model` with `pk` is built-in."
+  [model pk]
+  (let [pk-column (first (t2/primary-keys model))]
+    (t2/exists? model {:where [:and [:= pk-column pk] (remote-sync/built-in-filter-clause model (t2/table-name model))]})))
 
 (defn- table-segment-definition
   "A full query on `table-id` with an always-true filter."
@@ -56,6 +63,27 @@
       (is (not (synced? :model/Card (:id archived))))
       (is (not (synced? :model/Collection (:id unsynced))))
       (is (not (synced? :model/Card (:id other)))))))
+
+(deftest library-roots-are-built-in-test
+  (mt/with-model-cleanup [:model/Collection]
+    (let [library  (collection/create-library-collection!)
+          roots    (t2/select :model/Collection :location (collection/children-location library))
+          metrics  (some #(when (= collection/library-metrics-collection-type (:type %)) %) roots)
+          [folder] (collection/create-collections! [{:name "Folder" :location (collection/children-location metrics)}])
+          mp       (mt/metadata-provider)
+          query    (lib/aggregate (lib/query mp (lib.metadata/table mp (mt/id :venues))) (lib/count))]
+      (mt/with-temp [:model/Card in-root   {:type :metric :collection_id (:id metrics) :dataset_query query}
+                     :model/Card in-folder {:type :metric :collection_id (:id folder) :dataset_query query}]
+        (testing "the Library and its Data and Metrics collections are built-in and not synced"
+          (doseq [root (cons library roots)]
+            (is (built-in? :model/Collection (:id root)))
+            (is (not (synced? :model/Collection (:id root))))))
+        (testing "a collection below the Library is synced and not built-in"
+          (is (synced? :model/Collection (:id folder)))
+          (is (not (built-in? :model/Collection (:id folder)))))
+        (testing "the content of the Library's root collections and of the collections below them is synced"
+          (is (synced? :model/Card (:id in-root)))
+          (is (synced? :model/Card (:id in-folder))))))))
 
 (deftest library-content-test
   (mt/with-temp [:model/NativeQuerySnippet snippet  {}

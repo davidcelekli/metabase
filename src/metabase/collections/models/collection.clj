@@ -270,6 +270,10 @@
     library-metrics-entity-id
     library-dashboards-entity-id})
 
+(def ^:private built-in-library-entity-ids
+  "The entity ids of the Library collections that remote sync treats as built-in: the Library, Data and Metrics."
+  [library-entity-id library-data-entity-id library-metrics-entity-id])
+
 (defn- grant-library-collection-permissions!
   "Gives All Users read and Data Analysts read-write access to the Library `collection`."
   [collection]
@@ -298,6 +302,22 @@
                                                :entity_id        library-metrics-entity-id
                                                :is_remote_synced true}])]
     library))
+
+(defn- ensure-library-collection!
+  "Create the Library collection of the remote sync worktree this thread works in, with its Data and Metrics
+  collections, unless it has one, retrying once after a concurrent call created it."
+  []
+  (mdb/with-conflict-retry
+    (t2/with-transaction [_conn]
+      (when-not (collections.db/collection-of-type library-collection-type)
+        (create-library-collection!))))
+  nil)
+
+(defn- ensure-built-in-collections!
+  "Create the Trash and Library collections that the remote sync worktree this thread works in lacks."
+  []
+  (ensure-trash-collection!)
+  (ensure-library-collection!))
 
 (methodical/defmethod t2/table-name :model/Collection [_model] :collection)
 
@@ -3248,8 +3268,10 @@
 (defmethod remote-sync/spec :model/Collection
   [_model]
   {:synced-items         collections.db/synced-collection-items
-   :synced-filter-clause (partial collections.db/synced-collections-clause (vec (sort remote-synced-namespaces)))
-   :ensure-built-ins     ensure-trash-collection!})
+   :synced-filter-clause (partial collections.db/synced-collections-clause
+                                  (vec (sort remote-synced-namespaces))
+                                  built-in-library-entity-ids)
+   :ensure-built-ins     ensure-built-in-collections!})
 
 (defmethod search/spec :model/Collection
   [_model]

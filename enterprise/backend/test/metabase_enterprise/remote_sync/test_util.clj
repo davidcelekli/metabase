@@ -26,7 +26,8 @@
        ~@body)))
 
 (defn do-with-repository!
-  "Calls `f` with the `file://` URL of a new bare repository whose `main` branch has one commit."
+  "Calls `f` with the `file://` URL of a new bare repository whose `main` branch has one commit, then deletes the
+  Collections created meanwhile, such as the Library that a pull creates."
   [f]
   (let [dir ^File (.toFile (Files/createTempDirectory "remote-sync-test" (make-array FileAttribute 0)))
         url (str "file://" (.getAbsolutePath dir))]
@@ -35,7 +36,8 @@
       (with-repository-settings [url]
         (with-open [repo (git/repository)]
           (protocol/commit! repo "main" nil {"README.md" "# Remote sync test\n"} "Initial commit")))
-      (f url)
+      (mt/with-model-cleanup [:model/Collection]
+        (f url))
       (finally
         (run! #(io/delete-file % true) (reverse (file-seq dir)))))))
 

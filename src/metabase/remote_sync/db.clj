@@ -23,12 +23,13 @@
 
 (mu/defn built-in-filter-clause :- [:fn vector?]
   "The HoneySQL where-clause over the columns of `model`'s table, aliased `alias`, selecting the rows every instance has
-  with the same entity id, none unless its spec says otherwise."
+  with the same entity id: those that its synced filter clause selects only with `:include-built-in?`. It is never
+  null, so its negation selects the other rows."
   [model :- :keyword
    alias :- :keyword]
-  (if-let [clause (:built-in-filter-clause (remote-sync.spec/spec model))]
-    (clause alias)
-    [:= 1 0]))
+  [:and
+   [:is (synced-filter-clause model alias {:include-archived? true :include-built-in? true}) true]
+   [:is-not (synced-filter-clause model alias {:include-archived? true}) true]])
 
 (mu/defn synced-ids-clause :- [:fn map?]
   "The HoneySQL query selecting the primary keys of the rows of `model` remote sync syncs, with `opts`."
@@ -42,9 +43,9 @@
 
 (mu/defn synced-fk-clause :- [:fn vector?]
   "The HoneySQL where-clause holding when `column` of the table aliased `alias` references a row of `model` remote sync
-  syncs, with `opts`."
+  syncs or a built-in one, with `opts`."
   [alias  :- :keyword
    column :- :keyword
    model  :- :keyword
    opts   :- ::remote-sync.schema/synced-filter-opts]
-  [:in (u/qualified-key alias column) (synced-ids-clause model opts)])
+  [:in (u/qualified-key alias column) (synced-ids-clause model (assoc opts :include-built-in? true))])

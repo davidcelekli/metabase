@@ -138,8 +138,8 @@
             (is (= "main" (remote-sync.settings/git-sync-branch)))
             (is (= [false] @lookups))))))))
 
-(deftest read-only-setup-replaces-library-with-branch-test
-  (testing "read-only setup from branch without Library removes the synced Library and its content"
+(deftest read-only-setup-replaces-library-content-with-branch-test
+  (testing "read-only setup from branch without Library removes the Library's content and keeps its built-in collections"
     (remote-sync.tu/with-repository [url]
       (mt/with-model-cleanup [:model/Card :model/Collection :model/RemoteSyncTask]
         (mt/with-additional-premium-features #{:remote-sync :library}
@@ -158,8 +158,24 @@
                                                                :git-sync-type   "read-only"
                                                                :collections        nil})]
                   (is (=? {:status "successful"} (remote-sync.tu/wait-for-task! task_id))))
-                (is (not (t2/exists? :model/Collection :id (:id library))))
+                (is (t2/exists? :model/Collection :id (:id library)))
+                (is (t2/exists? :model/Collection :id (:id metrics)))
                 (is (not (t2/exists? :model/Card :id (:id card))))))))))))
+
+(deftest setup-and-library-creation-leave-nothing-dirty-test
+  (remote-sync.tu/with-repository [url]
+    (mt/with-model-cleanup [:model/Collection :model/RemoteSyncTask]
+      (mt/with-additional-premium-features #{:remote-sync :library}
+        (mt/with-temporary-setting-values [git-sync-url nil git-sync-token nil git-sync-branch nil git-sync-type nil]
+          (testing "setting up remote sync with no Library and no collections of its own leaves nothing dirty"
+            (is (= {:success true}
+                   (mt/user-http-request :crowberto :put 200 "ee/remote-sync/settings"
+                                         {:git-sync-url url :git-sync-type "read-write"})))
+            (is (= {:is_dirty false} (mt/user-http-request :crowberto :get 200 "ee/remote-sync/is-dirty"))))
+          (testing "creating the Library then leaves nothing dirty"
+            (mt/user-http-request :crowberto :post 200 "ee/library")
+            (is (= {:is_dirty false} (mt/user-http-request :crowberto :get 200 "ee/remote-sync/is-dirty")))
+            (is (= {:dirty []} (mt/user-http-request :crowberto :get 200 "ee/remote-sync/dirty")))))))))
 
 (deftest settings-null-url-turns-off-test
   (remote-sync.tu/with-repository [url]

@@ -2186,6 +2186,24 @@
       (is (= first-ids (create!)))
       (t2/delete! :model/Collection :type [:in library-types]))))
 
+(deftest ensure-built-ins-creates-library-test
+  (mt/with-empty-h2-app-db!
+    (let [ensure! (:ensure-built-ins (remote-sync/spec :model/Collection))
+          library #(t2/select-fn->fn :entity_id (juxt :name :location :is_remote_synced) :model/Collection
+                                     :entity_id [:in ["librarylibrarylibrary" "librarylibrarydatadat"
+                                                      "librarylibrarymetrics" "librarylibrarydashbrd"]])]
+      (testing "an instance without a Library gets the remote-synced Library with its Data and Metrics"
+        (ensure!)
+        (let [children (str "/" (t2/select-one-pk :model/Collection :entity_id "librarylibrarylibrary") "/")]
+          (is (= {"librarylibrarylibrary" ["Library" "/" true]
+                  "librarylibrarydatadat" ["Data" children true]
+                  "librarylibrarymetrics" ["Metrics" children true]}
+                 (library)))))
+      (testing "an instance with a Library keeps it"
+        (let [before (library)]
+          (ensure!)
+          (is (= before (library))))))))
+
 (deftest is-library-collection?
   (mt/with-temp [:model/Collection {library-id :id} {:name "Test Library" :type collection/library-collection-type}
                  :model/Collection {models-id :id} {:name "Test Semantic Model Layer" :type collection/library-data-collection-type}
@@ -2560,7 +2578,7 @@
   (when config/ee-available?
     (worktree.tu/with-worktree [worktree-id]
       (mdb/with-worktree-scope worktree-id
-        (let [library (collection/create-library-collection!)
+        (let [library (collection/library-collection)
               ids     (cons (:id library) (map :id (collection/descendants library)))]
           (is (= 3 (count ids)))
           (is (not (t2/exists? :model/Permissions :collection_id [:in ids]))))))))

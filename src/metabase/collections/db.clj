@@ -18,17 +18,23 @@
 
 (mu/defn synced-collections-clause :- [:fn vector?]
   "The clause over the Collection table aliased `alias` selecting the collections remote sync syncs: the synced
-  top-level ones with their descendants, and those of the `always-synced` namespaces."
-  [always-synced :- [:sequential :keyword]
-   alias         :- :keyword
-   opts          :- ::remote-sync.schema/synced-filter-opts]
-  (let [column #(u/qualified-key alias %)]
+  top-level ones with their descendants, and those of the `always-synced` namespaces, but the built-in ones with the
+  `built-in-entity-ids`."
+  [always-synced       :- [:sequential :keyword]
+   built-in-entity-ids :- [:sequential :string]
+   alias               :- :keyword
+   opts                :- ::remote-sync.schema/synced-filter-opts]
+  (let [column   #(u/qualified-key alias %)
+        synced   [:or
+                  [:= (column :is_remote_synced) true]
+                  [:in (column :namespace) (mapv name always-synced)]]
+        built-in [:in (column :entity_id) built-in-entity-ids]]
     [:and
      (when-not (:include-archived? opts)
        [:= (column :archived) false])
-     [:or
-      [:= (column :is_remote_synced) true]
-      [:in (column :namespace) (mapv name always-synced)]]]))
+     (if (:include-built-in? opts)
+       [:or synced built-in]
+       [:and synced [:not built-in]])]))
 
 (mu/defn collection
   "The ::collections.schema/collection with `collection-id`, or nil."

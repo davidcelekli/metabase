@@ -241,10 +241,9 @@
 
 (defmethod remote-sync/spec :model/TransformTag
   [_model]
-  {:synced-items           transforms.db/synced-transform-tag-items
-   :synced-filter-clause   transforms.db/synced-transform-tags-clause
-   :built-in-filter-clause transforms.db/built-in-transform-tags-clause
-   :ensure-built-ins       ensure-built-in-transform-tags!})
+  {:synced-items         transforms.db/synced-transform-tag-items
+   :synced-filter-clause transforms.db/synced-transform-tags-clause
+   :ensure-built-ins     ensure-built-in-transform-tags!})
 
 (defmethod eid-translation/spec :model/TransformTag [_model]
   {:names [:transform-tag]})
