@@ -1,4 +1,5 @@
 import {
+  formatChangeWithSign,
   formatNumber,
   formatPercent,
   numberFormatterForOptions,
@@ -562,6 +563,35 @@ describe("formatPercent", () => {
   it("formats percent with two decimals", () => {
     expect(formatPercent(0.12245)).toBe("12.25 %");
     expect(formatPercent(0)).toBe("0.00 %");
+  });
+});
+
+describe("formatChangeWithSign", () => {
+  it("prefixes increases with a plus sign", () => {
+    expect(formatChangeWithSign(0.25)).toBe("+25%");
+    expect(formatChangeWithSign(1.5)).toBe("+150%");
+  });
+
+  it("keeps the minus sign for decreases", () => {
+    expect(formatChangeWithSign(-0.25)).toBe("-25%");
+  });
+
+  it("does not add a sign when there is no change", () => {
+    expect(formatChangeWithSign(0)).toBe("0%");
+  });
+
+  it("formats an increase from zero as +∞%", () => {
+    expect(formatChangeWithSign(Infinity)).toBe("+∞%");
+  });
+
+  it("rounds to two decimals by default", () => {
+    expect(formatChangeWithSign(0.123456)).toBe("+12.35%");
+  });
+
+  it("respects maximumFractionDigits", () => {
+    expect(formatChangeWithSign(0.123456, { maximumFractionDigits: 0 })).toBe(
+      "+12%",
+    );
   });
 });
 
