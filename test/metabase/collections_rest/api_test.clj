@@ -4626,6 +4626,7 @@
                                               :status              "verified"
                                               :moderator_id        user-id
                                               :most_recent         true}]
-      (is (=? [{:name "poppy"}]
+      (is (=? [{:name "poppy"
+                :model "product-analysis"}]
               (:data (mt/user-http-request :crowberto :get 200
                                            (str "collection/" (u/the-id collection) "/items"))))))))

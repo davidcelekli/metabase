@@ -473,8 +473,9 @@
           (events/publish-event! :event/card-query
                                  {:card-id (:id dataset)
                                   :user-id (mt/user->id :crowberto)})
-          (let [expected [{:model "card" :id (u/the-id dataset) :name "poppy"}]
-                {:keys [recent_views]} (mt/user-http-request :crowberto
-                                                             :get 200
-                                                             "activity/recent_views")]
-            (is (=? expected recent_views))))))))
+          (is (=? [{:id (u/the-id dataset)
+                    :name "poppy"
+                    :model "product-analysis"}]
+                  (:recent_views (mt/user-http-request :crowberto
+                                                       :get 200
+                                                       "activity/recent_views")))))))))

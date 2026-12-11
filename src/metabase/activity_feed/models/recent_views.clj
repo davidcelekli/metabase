@@ -168,7 +168,8 @@
      [:id [:int {:min 1}]]
      [:name :string]
      [:description [:maybe :string]]
-     [:model [:enum :dataset :card :metric :dashboard :collection :table :document]]
+     [:model [:enum :dataset :card :metric :dashboard :collection :table
+              :product-analysis :document]]
      [:can_write :boolean]
      [:timestamp :string]]
     ;; database_id was commented out below because this schema was not actually being used correctly
@@ -181,6 +182,10 @@
              #_[:database_id :int]
              [:parent_collection ::pc]
              [:moderated_status ::verified]]]
+     [:product-analysis [:map
+                         [:display :string]
+                         [:parent_collection ::pc]
+                         [:moderated_status ::verified]]]
      [:dataset [:map
                 #_[:database_id :int]
                 [:parent_collection ::pc]
