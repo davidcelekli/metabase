@@ -8,6 +8,7 @@
    [malli.util :as mut]
    [medley.core :as m]
    [metabase.api.common :as api]
+   [metabase.app-db.cluster-lock :as cluster-lock]
    [metabase.app-db.copy-spec :as app-db-copy]
    [metabase.app-db.core :as mdb]
    [metabase.audit-app.core :as audit]
@@ -303,22 +304,6 @@
                                                :entity_id        library-metrics-entity-id
                                                :is_remote_synced true}])]
     library))
-
-(defn- ensure-library-collection!
-  "Create the Library, with its Data and Metrics collections, in the remote sync worktree this thread works in unless
-  the worktree has a Library, retrying once after a concurrent call created one."
-  []
-  (mdb/with-conflict-retry
-    (t2/with-transaction [_conn]
-      (when-not (collections.db/collection-of-type library-collection-type)
-        (create-library-collection!))))
-  nil)
-
-(defn- ensure-built-in-collections!
-  "Create the Trash and Library collections that the remote sync worktree this thread works in lacks."
-  []
-  (ensure-trash-collection!)
-  (ensure-library-collection!))
 
 (methodical/defmethod t2/table-name :model/Collection [_model] :collection)
 
@@ -3241,6 +3226,24 @@
           (run! delete-collection-batch! batches)))))
   nil)
 
+(defn- ensure-library-collection!
+  "Create the Library, with its Data and Metrics collections, in the remote sync worktree this thread works in unless
+  the worktree has a Library, which this marks remote-synced with its descendants instead."
+  []
+  (if-let [library (library-collection)]
+    (set-remote-synced! [library] true)
+    (cluster-lock/with-cluster-lock ::create-library
+      (t2/with-transaction [_conn]
+        (when-not (library-collection)
+          (create-library-collection!)))))
+  nil)
+
+(defn- ensure-built-in-collections!
+  "Create the Trash and Library collections that the remote sync worktree this thread works in lacks."
+  []
+  (ensure-trash-collection!)
+  (ensure-library-collection!))
+
 ;;; ----------------------------------------------------- Specs ------------------------------------------------------
 
 (defmethod app-db-copy/spec :model/Collection [_model]
@@ -3268,11 +3271,12 @@
 
 (defmethod remote-sync/spec :model/Collection
   [_model]
-  {:synced-items         collections.db/synced-collection-items
-   :synced-filter-clause (partial collections.db/synced-collections-clause
-                                  (vec (sort remote-synced-namespaces))
-                                  built-in-library-entity-ids)
-   :ensure-built-ins     ensure-built-in-collections!})
+  {:synced-items           collections.db/synced-collection-items
+   :synced-filter-clause   (partial collections.db/synced-collections-clause
+                                    (vec (sort remote-synced-namespaces))
+                                    built-in-library-entity-ids)
+   :built-in-filter-clause (partial collections.db/built-in-collections-clause built-in-library-entity-ids)
+   :ensure-built-ins       ensure-built-in-collections!})
 
 (defmethod search/spec :model/Collection
   [_model]

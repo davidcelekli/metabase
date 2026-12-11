@@ -1,6 +1,7 @@
 (ns metabase.remote-sync.core-test
   (:require
    [clojure.test :refer :all]
+   [medley.core :as m]
    [metabase.collections.models.collection :as collection]
    [metabase.config.core :as config]
    [metabase.lib-be.core :as lib-be]
@@ -22,7 +23,9 @@
   "Whether the row of `model` with `pk` is built-in."
   [model pk]
   (let [pk-column (first (t2/primary-keys model))]
-    (t2/exists? model {:where [:and [:= pk-column pk] (remote-sync/built-in-filter-clause model (t2/table-name model))]})))
+    (t2/exists? model {:where [:and
+                               [:= pk-column pk]
+                               (remote-sync/built-in-filter-clause model (t2/table-name model))]})))
 
 (defn- table-segment-definition
   "A full query on `table-id` with an always-true filter."
@@ -68,7 +71,7 @@
   (mt/with-model-cleanup [:model/Collection]
     (let [library  (collection/create-library-collection!)
           roots    (t2/select :model/Collection :location (collection/children-location library))
-          metrics  (some #(when (= collection/library-metrics-collection-type (:type %)) %) roots)
+          metrics  (m/find-first #(= collection/library-metrics-collection-type (:type %)) roots)
           [folder] (collection/create-collections! [{:name "Folder" :location (collection/children-location metrics)}])
           mp       (mt/metadata-provider)
           query    (lib/aggregate (lib/query mp (lib.metadata/table mp (mt/id :venues))) (lib/count))]
@@ -84,6 +87,21 @@
         (testing "a card in Metrics and a card in a collection below Metrics are synced"
           (is (synced? :model/Card (:id in-root)))
           (is (synced? :model/Card (:id in-folder))))))))
+
+(deftest library-dashboards-collection-is-synced-test
+  (mt/with-model-cleanup [:model/Collection]
+    (let [library      (collection/create-library-collection!)
+          [dashboards] (collection/create-collections!
+                        [{:name             "Dashboards"
+                          :type             collection/library-dashboards-collection-type
+                          :location         (collection/children-location library)
+                          :entity_id        "librarylibrarydashbrd"
+                          :is_remote_synced true}])]
+      (testing "the Library is built-in"
+        (is (built-in? :model/Collection (:id library))))
+      (testing "the Library's Dashboards collection is synced and not built-in"
+        (is (synced? :model/Collection (:id dashboards)))
+        (is (not (built-in? :model/Collection (:id dashboards))))))))
 
 (deftest library-content-test
   (mt/with-temp [:model/NativeQuerySnippet snippet  {}

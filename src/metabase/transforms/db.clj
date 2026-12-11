@@ -41,8 +41,8 @@
 ;;; ------------------------------------------------ Transform ------------------------------------------------
 
 (mu/defn synced-transform-tags-clause :- [:fn vector?]
-  "The clause over the TransformTag table aliased `alias` selecting the tags remote sync syncs, all but the built-in ones
-  unless `opts` include them."
+  "The clause over the TransformTag table aliased `alias` selecting the tags remote sync syncs, all but the built-in
+  ones unless `opts` include them."
   [alias :- :keyword
    opts  :- ::remote-sync.schema/synced-filter-opts]
   (if (:include-built-in? opts)
@@ -53,6 +53,11 @@
   "Those of the `entity-ids` some TransformTag has."
   [entity-ids :- [:sequential :string]]
   (set (t2/select-fn-set :entity_id :model/TransformTag :entity_id [:in entity-ids])))
+
+(mu/defn built-in-transform-tags-clause :- [:fn vector?]
+  "The clause over the TransformTag table aliased `alias` selecting the built-in tags every instance has."
+  [alias :- :keyword]
+  [:not= (u/qualified-key alias :built_in_type) nil])
 
 (mu/defn synced-transform-transform-tags-clause :- [:fn vector?]
   "The clause over the TransformTransformTag table aliased `alias` selecting the tags of synced transforms."

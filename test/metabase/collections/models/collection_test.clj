@@ -28,7 +28,11 @@
    [metabase.util.i18n :as i18n]
    [metabase.util.malli.registry :as mr]
    [metabase.util.malli.schema :as ms]
-   [toucan2.core :as t2]))
+   [toucan2.core :as t2])
+  (:import
+   (java.util.concurrent CyclicBarrier TimeUnit)))
+
+(set! *warn-on-reflection* true)
 
 (use-fixtures :once (fixtures/initialize :db :test-users :test-users-personal-collections))
 
@@ -2203,6 +2207,47 @@
         (let [before (library)]
           (ensure!)
           (is (= before (library))))))))
+
+(deftest concurrent-ensure-built-ins-create-library-once-test
+  (when config/ee-available?
+    (let [worktree-id (t2/insert-returning-pk! :model/RemoteSyncWorktree {:branch "concurrent-ensure-built-ins"})]
+      (try
+        (mdb/with-worktree-scope worktree-id
+          (collection/ensure-trash-collection!))
+        (let [ensure!            (:ensure-built-ins (remote-sync/spec :model/Collection))
+              threads            3
+              barrier            (CyclicBarrier. threads)
+              missed             (atom #{})
+              creates            (atom 0)
+              collection-of-type (mt/original-fn #'collections.db/collection-of-type)
+              create-library!    (mt/original-fn #'collection/create-library-collection!)]
+          (mt/with-dynamic-fn-redefs [collections.db/collection-of-type
+                                      (fn [type]
+                                        (if (and (= collection/library-collection-type type)
+                                                 (not (@missed (Thread/currentThread))))
+                                          (do (swap! missed conj (Thread/currentThread))
+                                              (.await barrier 30 TimeUnit/SECONDS)
+                                              nil)
+                                          (collection-of-type type)))
+                                      collection/create-library-collection!
+                                      (fn []
+                                        (swap! creates inc)
+                                        (create-library!))]
+            (let [calls (mapv (fn [_]
+                                (future
+                                  (mdb/with-worktree-scope worktree-id
+                                    (try (ensure!) :returned (catch Exception e (ex-message e))))))
+                              (range threads))]
+              (testing "concurrent calls that each first find no Library all return"
+                (is (= (repeat threads :returned) (mapv #(deref % 60000 :timeout) calls))))
+              (testing "one of them creates the Library, with its Data and Metrics, and the others find it"
+                (is (= 1 @creates))
+                (mdb/with-worktree-scope worktree-id
+                  (is (= 3 (t2/count :model/Collection :entity_id [:in ["librarylibrarylibrary"
+                                                                         "librarylibrarydatadat"
+                                                                         "librarylibrarymetrics"]]))))))))
+        (finally
+          (t2/delete! :model/RemoteSyncWorktree :id worktree-id))))))
 
 (deftest is-library-collection?
   (mt/with-temp [:model/Collection {library-id :id} {:name "Test Library" :type collection/library-collection-type}

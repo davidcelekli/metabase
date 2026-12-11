@@ -278,6 +278,13 @@ summary: Breaking changes to the Metabase API, listed by release.
   from the corresponding successful unsubscribe response. Send that token within five minutes. The email
   link's `hash` can still be used to unsubscribe.
 
+- `POST /api/ee/remote-sync/export` and `POST /api/ee/remote-sync/stash` no longer write the Library's root
+  collections (the Library, Data and Metrics) to the git sync repository, and the first push after the upgrade removes
+  their files from the branch. The content of these collections, and the collections under them, are still pushed.
+  Upgrade every instance that shares a git sync repository together: an instance on an earlier build, which still
+  syncs these collections, deletes the Library, Data and Metrics, with everything in them, when it pulls a branch that
+  an upgraded instance pushed.
+
 ## Metabase 0.65.0
 
 - `POST /api/transform` and `PUT /api/transform/:id` answer a target table that already exists with

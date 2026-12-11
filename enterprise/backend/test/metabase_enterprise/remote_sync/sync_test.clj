@@ -126,11 +126,14 @@
         (let [library  (collection/create-library-collection!)
               metrics  (t2/select-one :model/Collection :location (collection/children-location library)
                                       :type collection/library-metrics-collection-type)
-              [folder] (collection/create-collections! [{:name "Folder" :location (collection/children-location metrics)}])
+              [folder] (collection/create-collections! [{:name     "Folder"
+                                                         :location (collection/children-location metrics)}])
               mp       (mt/metadata-provider)
               query    (lib/aggregate (lib/query mp (lib.metadata/table mp (mt/id :venues))) (lib/count))]
-          (mt/with-temp [:model/Card in-root   {:name "Root metric" :type :metric :collection_id (:id metrics) :dataset_query query}
-                         :model/Card in-folder {:name "Folder metric" :type :metric :collection_id (:id folder) :dataset_query query}]
+          (mt/with-temp [:model/Card in-root   {:name "Root metric" :type :metric :collection_id (:id metrics)
+                                                :dataset_query query}
+                         :model/Card in-folder {:name "Folder metric" :type :metric :collection_id (:id folder)
+                                                :dataset_query query}]
             (let [{v1 :version} (remote-sync.tu/push! url nil)]
               (testing "a push commits the content of the Library without the Library and Metrics collections"
                 (is (nil? (remote-sync.tu/entity-path! url "main" library)))
@@ -146,7 +149,8 @@
                           library-id      (get-in eid->collection [(:entity_id library) :id])
                           metrics-id      (get-in eid->collection [(:entity_id metrics) :id])]
                       (is (=? {:location "/" :is_remote_synced true} (eid->collection (:entity_id library))))
-                      (is (=? {:location (str "/" library-id "/") :is_remote_synced true} (eid->collection (:entity_id metrics))))
+                      (is (=? {:location (str "/" library-id "/") :is_remote_synced true}
+                              (eid->collection (:entity_id metrics))))
                       (is (=? {:location (str "/" library-id "/") :is_remote_synced true}
                               (t2/select-one :model/Collection :type collection/library-data-collection-type)))
                       (is (=? {:location (str "/" library-id "/" metrics-id "/") :is_remote_synced true}
@@ -156,6 +160,146 @@
                               (t2/select-one :model/Card :entity_id (:entity_id in-folder))))))
                   (testing "the pulled worktree has no local changes"
                     (is (= [] (remote-sync.tu/local-changes! url v1)))))))))))))
+
+(defn- metric-query
+  "The query of a metric counting the venues."
+  []
+  (let [mp (mt/metadata-provider)]
+    (lib/aggregate (lib/query mp (lib.metadata/table mp (mt/id :venues))) (lib/count))))
+
+(defn- save-metric!
+  "Saves a metric named `metric-name` in the Collection with `collection-id` through the API as an admin, returning the
+  response status and the id of the saved metric."
+  [metric-name collection-id]
+  (let [{:keys [status body]} (mt/user-http-request-full-response :crowberto :post "card"
+                                                                  {:name                   metric-name
+                                                                   :type                   "metric"
+                                                                   :display                "scalar"
+                                                                   :visualization_settings {}
+                                                                   :collection_id          collection-id
+                                                                   :dataset_query          (metric-query)})]
+    [status (:id body)]))
+
+(deftest read-only-pull-keeps-metric-saved-in-unflagged-library-test
+  (remote-sync.tu/with-repository [url]
+    (mt/with-additional-premium-features #{:library}
+      (mt/with-model-cleanup [:model/Card :model/Collection]
+        (let [library (collection/create-library-collection!)
+              metrics (t2/select-one :model/Collection :type collection/library-metrics-collection-type)]
+          (collection/set-remote-synced! [library] false)
+          (mt/with-temp [:model/Collection elsewhere {:name "Not synced" :location "/"}]
+            (remote-sync.tu/with-remote-sync [url :read-only]
+              (let [{v1 :version}            (remote-sync.tu/pull! url nil {:force? true})
+                    [status in-metrics]      (save-metric! "Metric in Metrics" (:id metrics))
+                    [control-status control] (save-metric! "Metric elsewhere" (:id elsewhere))]
+                (remote-sync.tu/commit! url "main" {"NOTES.md" "Changed elsewhere\n"})
+                (is (=? {:status :success} (remote-sync.tu/pull! url v1 {:force? true})))
+                (testing "a pull keeps a metric saved in a collection that isn't synced"
+                  (is (= 200 control-status))
+                  (is (t2/exists? :model/Card :id control)))
+                (testing "a read-only instance refuses a metric in an unflagged Library's Metrics, or a pull keeps it"
+                  (is (contains? #{:refused :kept}
+                                 (cond
+                                   (= 403 status)                          :refused
+                                   (not= 200 status)                       status
+                                   (t2/exists? :model/Card :id in-metrics) :kept
+                                   :else                                   :deleted))))))))))))
+
+(deftest read-only-pull-loads-collection-under-metrics-of-unflagged-library-test
+  (remote-sync.tu/with-repository [url]
+    (mt/with-model-cleanup [:model/Card :model/Collection]
+      (let [library       (collection/create-library-collection!)
+            metrics       (t2/select-one :model/Collection :type collection/library-metrics-collection-type)
+            [folder]      (collection/create-collections! [{:name     "Folder"
+                                                              :location (collection/children-location metrics)}])
+            {v1 :version} (mt/with-temp [:model/Card _ {:name          "Folder metric"
+                                                        :type          :metric
+                                                        :collection_id (:id folder)
+                                                        :dataset_query (metric-query)}]
+                            (remote-sync.tu/with-remote-sync [url :read-write]
+                              (remote-sync.tu/push! url nil)))
+            pulled-folder #(t2/select-one :model/Collection :entity_id (:entity_id folder))]
+        (collection/delete-collections! [(:id folder)])
+        (remote-sync.tu/with-remote-sync [url :read-only]
+          (testing "a pull loads a collection under Metrics into a flagged Library"
+            (is (=? {:status :success} (remote-sync.tu/pull! url v1 {:force? true})))
+            (is (some? (pulled-folder))))
+          (collection/delete-collections! [(:id (pulled-folder))])
+          (collection/set-remote-synced! [library] false)
+          (testing "a pull loads a collection under Metrics, with its metric, into an unflagged Library"
+            (is (=? {:status :success} (remote-sync.tu/pull! url v1 {:force? true})))
+            (is (=? {:location (collection/children-location metrics)} (pulled-folder)))
+            (is (t2/exists? :model/Card :name "Folder metric" :collection_id (:id (pulled-folder))))))))))
+
+(deftest merging-push-into-instance-without-library-loads-library-content-test
+  (remote-sync.tu/with-repository [url]
+    (remote-sync.tu/with-remote-sync [url :read-write]
+      (mt/with-model-cleanup [:model/Card :model/Collection]
+        (let [v1      (remote-sync.tu/tip! url "main")
+              library (collection/create-library-collection!)
+              metrics (t2/select-one :model/Collection :type collection/library-metrics-collection-type)
+              metric  (mt/with-temp [:model/Card metric {:name          "Remote metric"
+                                                         :type          :metric
+                                                         :collection_id (:id metrics)
+                                                         :dataset_query (metric-query)}]
+                        (remote-sync.tu/push! url v1)
+                        metric)]
+          (collection/delete-collections! [(:id library)])
+          (mt/with-temp [:model/Collection local {:name "Local" :is_remote_synced true :location "/"}]
+            (testing "a merging push into an instance without a Library loads the branch's Library content and pushes"
+              (is (=? {:status :success :outcome {:kind "pushed"}} (remote-sync.tu/push! url v1 {:merge? true})))
+              (is (t2/exists? :model/Card :entity_id (:entity_id metric)))
+              (is (some? (remote-sync.tu/entity-path! url "main" local)))
+              (is (some? (remote-sync.tu/entity-path! url "main" metric))))))))))
+
+(deftest push-commits-collections-under-unflagged-library-test
+  (remote-sync.tu/with-repository [url]
+    (remote-sync.tu/with-remote-sync [url :read-write]
+      (mt/with-model-cleanup [:model/Card :model/Collection]
+        (let [library  (collection/create-library-collection!)
+              metrics  (t2/select-one :model/Collection :type collection/library-metrics-collection-type)
+              _        (collection/set-remote-synced! [library] false)
+              [folder] (collection/create-collections! [{:name     "Folder"
+                                                         :location (collection/children-location metrics)}])]
+          (mt/with-temp [:model/Card in-root   {:name "Root metric" :type :metric :collection_id (:id metrics)
+                                                :dataset_query (metric-query)}
+                         :model/Card in-folder {:name "Folder metric" :type :metric :collection_id (:id folder)
+                                                :dataset_query (metric-query)}]
+            (remote-sync.tu/push! url nil)
+            (testing "a push commits the content of an unflagged Library's Metrics"
+              (is (some? (remote-sync.tu/entity-path! url "main" in-root))))
+            (testing "a push commits the collections under an unflagged Library's Metrics, with their content"
+              (is (some? (remote-sync.tu/entity-path! url "main" folder)))
+              (is (some? (remote-sync.tu/entity-path! url "main" in-folder))))))))))
+
+(def ^:private library-root-files
+  "The files of the Library's root collections as a version that synced them pushed them."
+  {"collections/main/library.yaml"
+   (str "name: Library\nentity_id: librarylibrarylibrary\nslug: library\ntype: library\n"
+        "serdes/meta:\n- model: Collection\nis_remote_synced: true\n")
+   "collections/main/library/data.yaml"
+   (str "name: Data\nentity_id: librarylibrarydatadat\nslug: data\ntype: library-data\n"
+        "parent_id: librarylibrarylibrary\nserdes/meta:\n- model: Collection\nis_remote_synced: true\n")
+   "collections/main/library/metrics.yaml"
+   (str "name: Metrics\nentity_id: librarylibrarymetrics\nslug: metrics\ntype: library-metrics\n"
+        "parent_id: librarylibrarylibrary\nserdes/meta:\n- model: Collection\nis_remote_synced: true\n")})
+
+(deftest push-removes-library-root-files-of-older-version-test
+  (remote-sync.tu/with-repository [url]
+    (remote-sync.tu/with-remote-sync [url :read-write]
+      (mt/with-model-cleanup [:model/Card :model/Collection]
+        (let [library (collection/create-library-collection!)
+              metrics (t2/select-one :model/Collection :type collection/library-metrics-collection-type)]
+          (mt/with-temp [:model/Card in-root {:name "Root metric" :type :metric :collection_id (:id metrics)
+                                              :dataset_query (metric-query)}]
+            (remote-sync.tu/push! url nil)
+            (let [v2 (remote-sync.tu/commit! url "main" library-root-files)]
+              (testing "a push removes the files of the Library's root collections that an older version pushed"
+                (is (=? {:status :success :outcome {:kind "pushed"}} (remote-sync.tu/push! url v2)))
+                (is (not-any? (remote-sync.tu/files! url "main") (keys library-root-files))))
+              (testing "the push keeps the content of the root collections and the root collections themselves"
+                (is (some? (remote-sync.tu/entity-path! url "main" in-root)))
+                (is (t2/exists? :model/Collection :id (:id library)))))))))))
 
 (deftest forced-pull-without-changes-reports-no-changes-test
   (remote-sync.tu/with-repository [url]

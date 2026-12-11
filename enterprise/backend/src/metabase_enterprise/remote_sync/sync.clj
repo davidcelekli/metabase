@@ -159,8 +159,9 @@
 (defn push!
   "Pushes the synced content of the app DB to `branch` of `repo` with the commit `message`, overwriting a remote that
   changed since `base-version` when `force?`, merging it in, also into the app DB, when `merge?`, and stopping
-  otherwise."
+  otherwise. It first creates the built-in rows the app DB lacks, such as the Library."
   [repo branch base-version options]
+  (remote-sync/ensure-built-ins!)
   (retry-when-changed #(push-once! repo branch base-version options)))
 
 (defn- pull-tip!

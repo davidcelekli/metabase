@@ -7,6 +7,7 @@
    [metabase-enterprise.remote-sync.protocol :as protocol]
    [metabase-enterprise.remote-sync.protocol.git :as git]
    [metabase-enterprise.remote-sync.sync :as sync]
+   [metabase.collections.models.collection :as collection]
    [metabase.test :as mt])
   (:import
    (java.io File)
@@ -27,18 +28,21 @@
 
 (defn do-with-repository!
   "Calls `f` with the `file://` URL of a new bare repository whose `main` branch has one commit, then deletes the
-  Collections created meanwhile, such as the Library that a pull creates."
+  Library when there was none before, such as the Library that a pull creates."
   [f]
-  (let [dir ^File (.toFile (Files/createTempDirectory "remote-sync-test" (make-array FileAttribute 0)))
-        url (str "file://" (.getAbsolutePath dir))]
+  (mt/initialize-if-needed! :db)
+  (let [dir      ^File (.toFile (Files/createTempDirectory "remote-sync-test" (make-array FileAttribute 0)))
+        url      (str "file://" (.getAbsolutePath dir))
+        library? (some? (collection/library-collection))]
     (.close ^Git (.call (doto (Git/init) (.setBare true) (.setDirectory dir) (.setInitialBranch "main"))))
     (try
       (with-repository-settings [url]
         (with-open [repo (git/repository)]
           (protocol/commit! repo "main" nil {"README.md" "# Remote sync test\n"} "Initial commit")))
-      (mt/with-model-cleanup [:model/Collection]
-        (f url))
+      (f url)
       (finally
+        (when-let [library (when-not library? (collection/library-collection))]
+          (collection/delete-collections! [(:id library)]))
         (run! #(io/delete-file % true) (reverse (file-seq dir)))))))
 
 (defmacro with-repository

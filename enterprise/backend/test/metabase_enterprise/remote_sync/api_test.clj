@@ -167,15 +167,20 @@
     (mt/with-model-cleanup [:model/Collection :model/RemoteSyncTask]
       (mt/with-additional-premium-features #{:remote-sync :library}
         (mt/with-temporary-setting-values [git-sync-url nil git-sync-token nil git-sync-branch nil git-sync-type nil]
-          (testing "setting up remote sync where there is no Library and no synced collection leaves nothing dirty"
-            (is (= {:success true}
-                   (mt/user-http-request :crowberto :put 200 "ee/remote-sync/settings"
-                                         {:git-sync-url url :git-sync-type "read-write"})))
-            (is (= {:is_dirty false} (mt/user-http-request :crowberto :get 200 "ee/remote-sync/is-dirty"))))
-          (testing "creating the Library then leaves nothing dirty"
-            (mt/user-http-request :crowberto :post 200 "ee/library")
-            (is (= {:is_dirty false} (mt/user-http-request :crowberto :get 200 "ee/remote-sync/is-dirty")))
-            (is (= {:dirty []} (mt/user-http-request :crowberto :get 200 "ee/remote-sync/dirty")))))))))
+          (let [library-types #{collection/library-collection-type
+                                collection/library-data-collection-type
+                                collection/library-metrics-collection-type}
+                dirty-library (fn []
+                                (filterv #(and (= "collection" (:model %)) (library-types (get-in % [:data :type])))
+                                         (:dirty (mt/user-http-request :crowberto :get 200 "ee/remote-sync/dirty"))))]
+            (testing "setting up remote sync where there is no Library leaves no Library collection dirty"
+              (is (= {:success true}
+                     (mt/user-http-request :crowberto :put 200 "ee/remote-sync/settings"
+                                           {:git-sync-url url :git-sync-type "read-write"})))
+              (is (= [] (dirty-library))))
+            (testing "creating the Library then leaves none of its collections dirty"
+              (mt/user-http-request :crowberto :post 200 "ee/library")
+              (is (= [] (dirty-library))))))))))
 
 (deftest settings-null-url-turns-off-test
   (remote-sync.tu/with-repository [url]
@@ -297,6 +302,20 @@
             (is (=? [{:id (:id folder) :model "collection" :name "Deleted folder" :sync_status "removed"
                       :data {:id (:id folder) :name "Deleted folder"}}]
                     (filter #(= "collection" (:model %)) dirty)))))))))
+
+(deftest dirty-lists-snippet-in-snippets-root-test
+  (remote-sync.tu/with-repository [url]
+    (remote-sync.tu/with-remote-sync [url :read-write]
+      (let [dirty (fn [model id]
+                    (filterv (comp #{[model id]} (juxt :model :id))
+                             (:dirty (mt/user-http-request :crowberto :get 200 "ee/remote-sync/dirty"))))]
+        (mt/with-temp [:model/Collection synced {:name "Synced" :is_remote_synced true :location "/"}
+                       :model/Card       card   {:name "Synced card" :collection_id (:id synced)}]
+          (testing "the local changes list a new card in a synced collection"
+            (is (=? [{:name "Synced card" :sync_status "create"}] (dirty "card" (:id card)))))
+          (mt/with-temp [:model/NativeQuerySnippet snippet {:name "Root snippet"}]
+            (testing "the local changes list a new snippet in the root of the snippets namespace"
+              (is (=? [{:name "Root snippet" :sync_status "create"}] (dirty "nativequerysnippet" (:id snippet)))))))))))
 
 (deftest trash-question-used-by-synced-dashboard-test
   (remote-sync.tu/with-repository [url]

@@ -16,6 +16,12 @@
 
 ;;; ---------------------------------------------- Single Collections ----------------------------------------------
 
+(mu/defn built-in-collections-clause :- [:fn vector?]
+  "The clause over the Collection table aliased `alias` selecting the collections with the `built-in-entity-ids`."
+  [built-in-entity-ids :- [:sequential :string]
+   alias               :- :keyword]
+  [:in (u/qualified-key alias :entity_id) built-in-entity-ids])
+
 (mu/defn synced-collections-clause :- [:fn vector?]
   "The clause over the Collection table aliased `alias` selecting the collections remote sync syncs: the synced
   top-level ones with their descendants and those of the `always-synced` namespaces, all but those with the
@@ -28,7 +34,7 @@
         synced   [:or
                   [:= (column :is_remote_synced) true]
                   [:in (column :namespace) (mapv name always-synced)]]
-        built-in [:in (column :entity_id) built-in-entity-ids]]
+        built-in (built-in-collections-clause built-in-entity-ids alias)]
     [:and
      (when-not (:include-archived? opts)
        [:= (column :archived) false])

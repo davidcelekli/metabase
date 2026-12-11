@@ -22,14 +22,13 @@
     all-rows-filter-clause))
 
 (mu/defn built-in-filter-clause :- [:fn vector?]
-  "The HoneySQL where-clause over the columns of `model`'s table, aliased `alias`, selecting `model`'s built-in rows:
-  those that `model`'s synced filter clause selects only with `:include-built-in?`. It is never null, so its negation
-  selects the other rows."
+  "The HoneySQL where-clause over the columns of `model`'s table, aliased `alias`, selecting `model`'s built-in rows,
+  none unless its spec says otherwise."
   [model :- :keyword
    alias :- :keyword]
-  [:and
-   [:is (synced-filter-clause model alias {:include-archived? true :include-built-in? true}) true]
-   [:is-not (synced-filter-clause model alias {:include-archived? true}) true]])
+  (if-let [clause (:built-in-filter-clause (remote-sync.spec/spec model))]
+    (clause alias)
+    [:= 1 0]))
 
 (mu/defn synced-ids-clause :- [:fn map?]
   "The HoneySQL query selecting the primary keys of the rows of `model` remote sync syncs, with `opts`."
